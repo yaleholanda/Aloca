@@ -18,6 +18,7 @@ import {
   Pencil,
   PlayCircle,
   Plus,
+  Printer,
   Search,
   Trash2,
   User,
@@ -327,76 +328,86 @@ export default function EventDetailPage() {
             )}
           </div>
 
-          {permissions.canManageEvents && (
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Alterar status do evento"
-                value={event.status}
-                onChange={(e) =>
-                  handleStatusChange(e.target.value as EventStatus)
-                }
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="planned">Status: Planejado</option>
-                <option value="active">Status: Em Andamento</option>
-                <option value="completed">Status: Concluído</option>
-                <option value="cancelled">Status: Cancelado</option>
-              </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={`/eventos/${event.id}/imprimir`}
+              className="btn-secondary"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Imprimir / Checklist
+            </Link>
 
-              <button
-                type="button"
-                onClick={() => setEditEventOpen(true)}
-                className="btn-secondary"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Editar
-              </button>
+            {permissions.canManageEvents && (
+              <>
+                <select
+                  aria-label="Alterar status do evento"
+                  value={event.status}
+                  onChange={(e) =>
+                    handleStatusChange(e.target.value as EventStatus)
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="planned">Status: Planejado</option>
+                  <option value="active">Status: Em Andamento</option>
+                  <option value="completed">Status: Concluído</option>
+                  <option value="cancelled">Status: Cancelado</option>
+                </select>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingLocation(null);
-                  setLocationModalOpen(true);
-                }}
-                className="btn-secondary"
-              >
-                <MapPin className="h-3.5 w-3.5" />
-                Novo Local
-              </button>
-
-              {permissions.canReserve && (
                 <button
                   type="button"
-                  disabled={!canOperateEvent || event.locations.length === 0}
+                  onClick={() => setEditEventOpen(true)}
+                  className="btn-secondary"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Editar
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
-                    setAllocateMode("reserve");
-                    setAllocateDefaultLoc(event.locations[0]?.id);
-                    setAllocateOpen(true);
+                    setEditingLocation(null);
+                    setLocationModalOpen(true);
                   }}
                   className="btn-secondary"
                 >
-                  <BookmarkCheck className="h-4 w-4 text-amber-600" />
-                  Reservar
+                  <MapPin className="h-3.5 w-3.5" />
+                  Novo Local
                 </button>
-              )}
 
-              {permissions.canAllocate && (
-                <button
-                  type="button"
-                  disabled={!canOperateEvent || event.locations.length === 0}
-                  onClick={() => {
-                    setAllocateMode("allocate");
-                    setAllocateDefaultLoc(event.locations[0]?.id);
-                    setAllocateOpen(true);
-                  }}
-                  className="btn-primary"
-                >
-                  <Plus className="h-4 w-4" />
-                  Alocar
-                </button>
-              )}
-            </div>
-          )}
+                {permissions.canReserve && (
+                  <button
+                    type="button"
+                    disabled={!canOperateEvent || event.locations.length === 0}
+                    onClick={() => {
+                      setAllocateMode("reserve");
+                      setAllocateDefaultLoc(event.locations[0]?.id);
+                      setAllocateOpen(true);
+                    }}
+                    className="btn-secondary"
+                  >
+                    <BookmarkCheck className="h-4 w-4 text-amber-600" />
+                    Reservar
+                  </button>
+                )}
+
+                {permissions.canAllocate && (
+                  <button
+                    type="button"
+                    disabled={!canOperateEvent || event.locations.length === 0}
+                    onClick={() => {
+                      setAllocateMode("allocate");
+                      setAllocateDefaultLoc(event.locations[0]?.id);
+                      setAllocateOpen(true);
+                    }}
+                    className="btn-primary"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Alocar
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
 
