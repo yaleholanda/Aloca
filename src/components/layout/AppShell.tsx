@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeftRight,
   Boxes,
   Building2,
   CalendarRange,
+  ChevronDown,
   Cloud,
   Handshake,
   HardDrive,
@@ -19,7 +21,6 @@ import {
   Users,
   Warehouse,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import { useSession } from "@/components/auth/SessionProvider";
 import { Badge } from "@/components/ui/Badge";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
@@ -34,11 +35,45 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const { session, permissions, switchCompany, signOut } = useSession();
+  const [collapsedSections, setCollapsedSections] = useState<
+    Record<string, boolean>
+  >({});
+  const prevPathnameRef = useRef<string | null>(null);
 
-  // Fullscreen layout for Login / Auth routes
-  if (pathname === "/login" || pathname.startsWith("/auth/")) {
-    return <>{children}</>;
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("aloca_sidebar_collapsed");
+      if (saved) {
+        setCollapsedSections(JSON.parse(saved) as Record<string, boolean>);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  function saveCollapsedState(next: Record<string, boolean>) {
+    try {
+      window.localStorage.setItem(
+        "aloca_sidebar_collapsed",
+        JSON.stringify(next)
+      );
+    } catch {
+      // ignore storage errors
+    }
   }
+
+  function toggleSection(title: string) {
+    setCollapsedSections((prev) => {
+      const next = { ...prev, [title]: !prev[title] };
+      saveCollapsedState(next);
+      return next;
+    });
+  }
+
+  const isActive = (href: string) =>
+    href === "/"
+      ? pathname === "/"
+      : pathname === href || pathname.startsWith(`${href}/`);
 
   const navSections = [
     {
@@ -136,12 +171,37 @@ export function AppShell({
     }))
     .filter((section) => section.items.length > 0);
 
+  // Ao navegar para outra rota (ex.: clique em card/link interno), expande automaticamente o bloco destino
+  useEffect(() => {
+    if (prevPathnameRef.current !== null && prevPathnameRef.current !== pathname) {
+      const targetSection = navSections.find((section) =>
+        section.items.some((item) =>
+          item.href === "/"
+            ? pathname === "/"
+            : pathname === item.href || pathname.startsWith(`${item.href}/`)
+        )
+      );
+      if (targetSection) {
+        setCollapsedSections((prev) => {
+          if (!prev[targetSection.title]) return prev;
+          const next = { ...prev, [targetSection.title]: false };
+          saveCollapsedState(next);
+          return next;
+        });
+      }
+    }
+    prevPathnameRef.current = pathname;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
+  // Fullscreen layout for Login / Auth routes
+  if (pathname === "/login" || pathname.startsWith("/auth/")) {
+    return <>{children}</>;
+  }
+
   const mobileNavItems = navSections
     .flatMap((s) => s.items)
     .slice(0, 5);
-
-  const isActive = (href: string) =>
-    href === "/" ? pathname === "/" : pathname.startsWith(href);
 
   const roleBadgeVariant =
     session?.activeRole === "admin"
@@ -206,38 +266,69 @@ export function AppShell({
           </div>
         )}
 
-        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-3">
-          {navSections.map((section) => (
-            <div key={section.title}>
-              <p className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                {section.title}
-              </p>
-              <div className="space-y-0.5">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = isActive(item.href);
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                        active
-                          ? "bg-indigo-50 text-indigo-700"
-                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                      }`}
-                    >
-                      <Icon
-                        className={`h-4 w-4 ${
-                          active ? "text-indigo-600" : "text-slate-400"
-                        }`}
+        <nav className="flex-1 space-y-2.5 overflow-y-auto px-3 py-3">
+          {navSections.map((section) => {
+            const hasActiveChild = section.items.some((item) =>
+              isActive(item.href)
+            );
+            const isCollapsed = Boolean(collapsedSections[section.title]);
+
+            return (
+              <div key={section.title}>
+                <button
+                  type="button"
+                  onClick={() => toggleSection(section.title)}
+                  aria-expanded={!isCollapsed}
+                  className={`mb-1 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wider transition hover:bg-slate-100 ${
+                    isCollapsed && hasActiveChild
+                      ? "bg-indigo-50/70 text-indigo-700 hover:bg-indigo-50"
+                      : "text-slate-400 hover:text-slate-600"
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    {isCollapsed && hasActiveChild && (
+                      <span
+                        className="h-1.5 w-1.5 rounded-full bg-indigo-600"
+                        aria-hidden="true"
                       />
-                      {item.label}
-                    </Link>
-                  );
-                })}
+                    )}
+                    {section.title}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                      isCollapsed ? "-rotate-90" : ""
+                    }`}
+                  />
+                </button>
+                {!isCollapsed && (
+                  <div className="space-y-0.5">
+                    {section.items.map((item) => {
+                      const Icon = item.icon;
+                      const active = isActive(item.href);
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
+                            active
+                              ? "bg-indigo-50 text-indigo-700"
+                              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                          }`}
+                        >
+                          <Icon
+                            className={`h-4 w-4 ${
+                              active ? "text-indigo-600" : "text-slate-400"
+                            }`}
+                          />
+                          {item.label}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </nav>
 
         <div className="space-y-2.5 border-t border-slate-200 p-3.5">
