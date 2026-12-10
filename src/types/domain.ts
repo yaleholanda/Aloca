@@ -142,6 +142,9 @@ export interface EventLocation {
   name: string;
   description: string | null;
   responsible_person: string | null;
+  operating_start_time: string | null;
+  operating_end_time: string | null;
+  operating_hours_notes: string | null;
   created_at: string;
 }
 

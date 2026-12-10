@@ -451,6 +451,27 @@ export default function EventDetailPage() {
                         Responsável: <strong>{loc.responsible_person}</strong>
                       </p>
                     )}
+                    {(loc.operating_start_time ||
+                      loc.operating_end_time ||
+                      loc.operating_hours_notes) && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <Badge variant="sky">
+                          <Clock className="h-3 w-3" />
+                          {loc.operating_start_time && loc.operating_end_time
+                            ? `${loc.operating_start_time} – ${loc.operating_end_time}`
+                            : loc.operating_start_time
+                              ? `A partir das ${loc.operating_start_time}`
+                              : loc.operating_end_time
+                                ? `Até ${loc.operating_end_time}`
+                                : "Horário especial"}
+                        </Badge>
+                        {loc.operating_hours_notes && (
+                          <span className="text-[11px] text-slate-500">
+                            {loc.operating_hours_notes}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1">

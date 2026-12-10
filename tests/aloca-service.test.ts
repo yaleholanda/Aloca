@@ -453,4 +453,43 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     expect(renamed.full_name).toBe("Yale Holanda (Super)");
     expect(renamed.role).toBe("admin");
   });
+
+  it("permite definir e atualizar horários específicos de funcionamento para locais de eventos", async () => {
+    const { supervisorA } = await setupMultiCompanyFixture();
+
+    const ev = await supervisorA.createEvent({
+      name: "Festival Noturno",
+      venue_name: "Parque de Exposições",
+      start_date: "2026-12-10T14:00:00Z",
+      end_date: "2026-12-12T06:00:00Z",
+      status: "planned",
+      initial_locations: [
+        {
+          name: "Credenciamento",
+          operating_start_time: "08:00",
+          operating_end_time: "18:00",
+          operating_hours_notes: "Todos os dias",
+        },
+      ],
+    });
+
+    expect(ev.locations[0].operating_start_time).toBe("08:00");
+    expect(ev.locations[0].operating_end_time).toBe("18:00");
+    expect(ev.locations[0].operating_hours_notes).toBe("Todos os dias");
+
+    const palco = await supervisorA.createEventLocation(ev.id, {
+      name: "Palco Principal",
+      operating_start_time: "19:00",
+      operating_end_time: "02:00",
+      operating_hours_notes: "Sexta e Sábado (noturno)",
+    });
+    expect(palco.operating_start_time).toBe("19:00");
+    expect(palco.operating_end_time).toBe("02:00");
+
+    const updated = await supervisorA.updateEventLocation(ev.id, palco.id, {
+      operating_end_time: "03:00",
+    });
+    expect(updated.operating_start_time).toBe("19:00");
+    expect(updated.operating_end_time).toBe("03:00");
+  });
 });

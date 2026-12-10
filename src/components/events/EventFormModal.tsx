@@ -19,6 +19,8 @@ const LOCATION_PRESETS = [
 interface DraftLocation {
   name: string;
   responsible_person: string;
+  operating_start_time: string;
+  operating_end_time: string;
 }
 
 export function EventFormModal({
@@ -42,8 +44,18 @@ export function EventFormModal({
   const [status, setStatus] = useState<EventStatus>("planned");
   const [notes, setNotes] = useState("");
   const [locations, setLocations] = useState<DraftLocation[]>([
-    { name: "Base / Check-in do Evento", responsible_person: "" },
-    { name: "Palco Principal", responsible_person: "" },
+    {
+      name: "Base / Check-in do Evento",
+      responsible_person: "",
+      operating_start_time: "",
+      operating_end_time: "",
+    },
+    {
+      name: "Palco Principal",
+      responsible_person: "",
+      operating_start_time: "",
+      operating_end_time: "",
+    },
   ]);
   const [newLocationName, setNewLocationName] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -72,8 +84,18 @@ export function EventFormModal({
       setStatus("planned");
       setNotes("");
       setLocations([
-        { name: "Base / Check-in do Evento", responsible_person: "" },
-        { name: "Palco Principal", responsible_person: "" },
+        {
+          name: "Base / Check-in do Evento",
+          responsible_person: "",
+          operating_start_time: "",
+          operating_end_time: "",
+        },
+        {
+          name: "Palco Principal",
+          responsible_person: "",
+          operating_start_time: "",
+          operating_end_time: "",
+        },
       ]);
       setNewLocationName("");
     }
@@ -85,7 +107,15 @@ export function EventFormModal({
     if (locations.some((l) => l.name.toLowerCase() === clean.toLowerCase())) {
       return;
     }
-    setLocations((prev) => [...prev, { name: clean, responsible_person: "" }]);
+    setLocations((prev) => [
+      ...prev,
+      {
+        name: clean,
+        responsible_person: "",
+        operating_start_time: "",
+        operating_end_time: "",
+      },
+    ]);
     setNewLocationName("");
   }
 
@@ -125,6 +155,8 @@ export function EventFormModal({
               .map((l) => ({
                 name: l.name.trim(),
                 responsible_person: l.responsible_person.trim() || null,
+                operating_start_time: l.operating_start_time.trim() || null,
+                operating_end_time: l.operating_end_time.trim() || null,
               })),
           }),
         });
@@ -289,36 +321,74 @@ export function EventFormModal({
                 {locations.map((loc, idx) => (
                   <div
                     key={loc.name}
-                    className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
+                    className="space-y-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5"
                   >
-                    <span className="flex-1 text-xs font-medium text-slate-800">
-                      {loc.name}
-                    </span>
-                    <input
-                      type="text"
-                      placeholder="Responsável (opcional)"
-                      value={loc.responsible_person}
-                      onChange={(e) =>
-                        setLocations((prev) =>
-                          prev.map((item, i) =>
-                            i === idx
-                              ? { ...item, responsible_person: e.target.value }
-                              : item
+                    <div className="flex items-center gap-2">
+                      <span className="flex-1 text-xs font-semibold text-slate-800">
+                        {loc.name}
+                      </span>
+                      <input
+                        type="text"
+                        placeholder="Responsável (opcional)"
+                        value={loc.responsible_person}
+                        onChange={(e) =>
+                          setLocations((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, responsible_person: e.target.value }
+                                : item
+                            )
                           )
-                        )
-                      }
-                      className="w-40 rounded border border-slate-200 px-2 py-1 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setLocations((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      aria-label="Remover local"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                        }
+                        className="w-40 rounded border border-slate-200 px-2 py-1 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLocations((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        aria-label="Remover local"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      <span>Funcionamento (opcional):</span>
+                      <input
+                        type="time"
+                        aria-label={`Horário de início de ${loc.name}`}
+                        value={loc.operating_start_time}
+                        onChange={(e) =>
+                          setLocations((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, operating_start_time: e.target.value }
+                                : item
+                            )
+                          )
+                        }
+                        className="rounded border border-slate-200 px-2 py-0.5 font-mono text-xs text-slate-700 focus:border-indigo-500 focus:outline-none"
+                      />
+                      <span>às</span>
+                      <input
+                        type="time"
+                        aria-label={`Horário de término de ${loc.name}`}
+                        value={loc.operating_end_time}
+                        onChange={(e) =>
+                          setLocations((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, operating_end_time: e.target.value }
+                                : item
+                            )
+                          )
+                        }
+                        className="rounded border border-slate-200 px-2 py-0.5 font-mono text-xs text-slate-700 focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
                   </div>
                 ))}
               </div>

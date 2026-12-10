@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Clock } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { apiFetch } from "@/lib/http";
 import type { EventLocation } from "@/types/domain";
@@ -22,6 +23,9 @@ export function LocationFormModal({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [responsiblePerson, setResponsiblePerson] = useState("");
+  const [operatingStartTime, setOperatingStartTime] = useState("");
+  const [operatingEndTime, setOperatingEndTime] = useState("");
+  const [operatingHoursNotes, setOperatingHoursNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,10 +36,16 @@ export function LocationFormModal({
       setName(location.name);
       setDescription(location.description ?? "");
       setResponsiblePerson(location.responsible_person ?? "");
+      setOperatingStartTime(location.operating_start_time ?? "");
+      setOperatingEndTime(location.operating_end_time ?? "");
+      setOperatingHoursNotes(location.operating_hours_notes ?? "");
     } else {
       setName("");
       setDescription("");
       setResponsiblePerson("");
+      setOperatingStartTime("");
+      setOperatingEndTime("");
+      setOperatingHoursNotes("");
     }
   }, [open, location]);
 
@@ -48,6 +58,9 @@ export function LocationFormModal({
         name: name.trim(),
         description: description.trim() || null,
         responsible_person: responsiblePerson.trim() || null,
+        operating_start_time: operatingStartTime.trim() || null,
+        operating_end_time: operatingEndTime.trim() || null,
+        operating_hours_notes: operatingHoursNotes.trim() || null,
       };
       if (isEditing && location) {
         await apiFetch(`/api/events/${eventId}/locations/${location.id}`, {
@@ -74,7 +87,7 @@ export function LocationFormModal({
       open={open}
       onClose={onClose}
       title={isEditing ? "Editar Local / Setor" : "Novo Local / Setor do Evento"}
-      description="Crie áreas físicas dentro do evento para rastrear onde cada equipamento está."
+      description="Configure a área física dentro do evento e, se necessário, o horário específico de funcionamento."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
@@ -119,6 +132,51 @@ export function LocationFormModal({
             className="input-field"
           />
         </div>
+
+        {/* Operating Hours */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+            <Clock className="h-3.5 w-3.5 text-indigo-600" />
+            Horário Específico de Funcionamento (opcional)
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                Horário de Início
+              </label>
+              <input
+                type="time"
+                value={operatingStartTime}
+                onChange={(e) => setOperatingStartTime(e.target.value)}
+                className="input-field font-mono"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                Horário de Término
+              </label>
+              <input
+                type="time"
+                value={operatingEndTime}
+                onChange={(e) => setOperatingEndTime(e.target.value)}
+                className="input-field font-mono"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">
+              Dias / Observação do Horário
+            </label>
+            <input
+              type="text"
+              placeholder="Ex: Sexta e Sábado, apenas período da noite, passagem de som às 14h"
+              value={operatingHoursNotes}
+              onChange={(e) => setOperatingHoursNotes(e.target.value)}
+              className="input-field"
+            />
+          </div>
+        </div>
+
         <div className="flex justify-end gap-2.5 border-t border-slate-200 pt-4">
           <button
             type="button"

@@ -194,6 +194,9 @@ export function AllocateEquipmentModal({
                   {locations.map((loc) => (
                     <option key={loc.id} value={loc.id}>
                       {loc.name}
+                      {loc.operating_start_time && loc.operating_end_time
+                        ? ` (${loc.operating_start_time}–${loc.operating_end_time})`
+                        : ""}
                     </option>
                   ))}
                 </select>
@@ -405,6 +408,9 @@ export function MoveLocationModal({
                   {otherLocations.map((loc) => (
                     <option key={loc.id} value={loc.id}>
                       {loc.name}
+                      {loc.operating_start_time && loc.operating_end_time
+                        ? ` (${loc.operating_start_time}–${loc.operating_end_time})`
+                        : ""}
                     </option>
                   ))}
                 </select>

@@ -66,6 +66,14 @@ export const updateEquipmentSchema = z.object({
   performed_by: z.string().trim().max(100).optional(),
 });
 
+const timeField = z
+  .string()
+  .trim()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use o formato HH:MM (ex: 08:00)")
+  .optional()
+  .nullable()
+  .or(z.literal("").transform(() => null));
+
 export const createEventSchema = z
   .object({
     name: z.string().trim().min(2, "Nome do evento é obrigatório").max(160),
@@ -81,6 +89,9 @@ export const createEventSchema = z
           name: z.string().trim().min(1).max(100),
           description: z.string().trim().max(250).optional().nullable(),
           responsible_person: z.string().trim().max(100).optional().nullable(),
+          operating_start_time: timeField,
+          operating_end_time: timeField,
+          operating_hours_notes: z.string().trim().max(160).optional().nullable(),
         })
       )
       .optional(),
@@ -107,6 +118,9 @@ export const createLocationSchema = z.object({
   name: z.string().trim().min(1, "Nome do local/setor é obrigatório").max(100),
   description: z.string().trim().max(250).optional().nullable(),
   responsible_person: z.string().trim().max(100).optional().nullable(),
+  operating_start_time: timeField,
+  operating_end_time: timeField,
+  operating_hours_notes: z.string().trim().max(160).optional().nullable(),
 });
 
 export const updateLocationSchema = createLocationSchema.partial();

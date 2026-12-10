@@ -1406,6 +1406,9 @@ export class AlocaService {
       name: string;
       description?: string | null;
       responsible_person?: string | null;
+      operating_start_time?: string | null;
+      operating_end_time?: string | null;
+      operating_hours_notes?: string | null;
     }>;
   }): Promise<EventDetail> {
     this.requirePermission(this.perms.canManageEvents, "cadastrar eventos");
@@ -1437,6 +1440,9 @@ export class AlocaService {
               name: "Base / Check-in do Evento",
               description: "Ponto inicial de recebimento e conferência",
               responsible_person: null,
+              operating_start_time: null,
+              operating_end_time: null,
+              operating_hours_notes: null,
             },
           ];
 
@@ -1451,6 +1457,9 @@ export class AlocaService {
         name: loc.name.trim(),
         description: loc.description?.trim() || null,
         responsible_person: loc.responsible_person?.trim() || null,
+        operating_start_time: loc.operating_start_time?.trim() || null,
+        operating_end_time: loc.operating_end_time?.trim() || null,
+        operating_hours_notes: loc.operating_hours_notes?.trim() || null,
       });
     }
 
@@ -1551,6 +1560,9 @@ export class AlocaService {
       name: string;
       description?: string | null;
       responsible_person?: string | null;
+      operating_start_time?: string | null;
+      operating_end_time?: string | null;
+      operating_hours_notes?: string | null;
     }
   ): Promise<EventLocation> {
     this.requirePermission(
@@ -1580,6 +1592,9 @@ export class AlocaService {
       name: input.name.trim(),
       description: input.description?.trim() || null,
       responsible_person: input.responsible_person?.trim() || null,
+      operating_start_time: input.operating_start_time?.trim() || null,
+      operating_end_time: input.operating_end_time?.trim() || null,
+      operating_hours_notes: input.operating_hours_notes?.trim() || null,
     });
   }
 
@@ -1590,6 +1605,9 @@ export class AlocaService {
       name?: string;
       description?: string | null;
       responsible_person?: string | null;
+      operating_start_time?: string | null;
+      operating_end_time?: string | null;
+      operating_hours_notes?: string | null;
     }
   ): Promise<EventLocation> {
     this.requirePermission(this.perms.canManageEvents, "editar locais do evento");
@@ -1612,6 +1630,18 @@ export class AlocaService {
         patch.responsible_person !== undefined
           ? patch.responsible_person?.trim() || null
           : loc.responsible_person,
+      operating_start_time:
+        patch.operating_start_time !== undefined
+          ? patch.operating_start_time?.trim() || null
+          : loc.operating_start_time,
+      operating_end_time:
+        patch.operating_end_time !== undefined
+          ? patch.operating_end_time?.trim() || null
+          : loc.operating_end_time,
+      operating_hours_notes:
+        patch.operating_hours_notes !== undefined
+          ? patch.operating_hours_notes?.trim() || null
+          : loc.operating_hours_notes,
     });
   }
 
