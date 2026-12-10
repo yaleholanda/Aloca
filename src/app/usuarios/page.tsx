@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Crown, Pencil, Plus, ShieldAlert, Trash2, UserPlus } from "lucide-react";
 import { useSession } from "@/components/auth/SessionProvider";
 import { Badge } from "@/components/ui/Badge";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/ToastProvider";
 import {
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
@@ -22,6 +24,7 @@ const STATUS_LABELS: Record<MemberStatus, string> = {
 
 export default function UsersPage() {
   const { session, permissions } = useSession();
+  const toast = useToast();
   const [members, setMembers] = useState<CompanyMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +36,8 @@ export default function UsersPage() {
   const [role, setRole] = useState<UserRole>("operator");
   const [status, setStatus] = useState<MemberStatus>("active");
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<CompanyMember | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -109,6 +114,11 @@ export default function UsersPage() {
         });
       }
       setModalOpen(false);
+      toast.success(
+        editing
+          ? "Usuário atualizado com sucesso!"
+          : "Usuário cadastrado! O acesso será ativado no 1º login com Google."
+      );
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao salvar usuário.");
@@ -117,16 +127,23 @@ export default function UsersPage() {
     }
   }
 
-  async function handleDelete(m: CompanyMember) {
-    if (!window.confirm(`Remover o acesso de "${m.full_name}" (${m.email})?`)) {
-      return;
-    }
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
       setError(null);
-      await apiFetch(`/api/members/${m.id}`, { method: "DELETE" });
+      await apiFetch(`/api/members/${deleteTarget.id}`, { method: "DELETE" });
+      toast.success(`Acesso de ${deleteTarget.full_name} removido.`);
+      setDeleteTarget(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao remover usuário.");
+      const msg =
+        err instanceof Error ? err.message : "Erro ao remover usuário.";
+      setError(msg);
+      toast.error(msg);
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -255,7 +272,7 @@ export default function UsersPage() {
                           {!isSuper && m.user_id !== session?.user.id && (
                             <button
                               type="button"
-                              onClick={() => handleDelete(m)}
+                              onClick={() => setDeleteTarget(m)}
                               className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
                               title="Remover acesso"
                             >
@@ -375,6 +392,17 @@ export default function UsersPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        loading={deleting}
+        onConfirm={confirmDelete}
+        title="Remover Acesso do Usuário"
+        description={`Tem certeza que deseja remover "${deleteTarget?.full_name}" (${deleteTarget?.email}) desta empresa? Ele perderá o acesso imediatamente.`}
+        confirmLabel="Remover Acesso"
+        variant="danger"
+      />
     </div>
   );
 }

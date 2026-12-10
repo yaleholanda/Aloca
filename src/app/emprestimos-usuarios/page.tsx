@@ -1,26 +1,34 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CornerUpLeft,
   Plus,
+  Search,
   ShieldAlert,
   UserCheck,
 } from "lucide-react";
 import { useSession } from "@/components/auth/SessionProvider";
 import { LoanEquipmentModal } from "@/components/equipments/CompanyEquipmentModals";
 import { Badge } from "@/components/ui/Badge";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { useToast } from "@/components/ui/ToastProvider";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { apiFetch } from "@/lib/http";
 import type { EnrichedEquipmentLoan } from "@/types/domain";
 
 export default function UserLoansPage() {
   const { permissions } = useSession();
+  const toast = useToast();
   const [loans, setLoans] = useState<EnrichedEquipmentLoan[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [returnConfirm, setReturnConfirm] =
+    useState<EnrichedEquipmentLoan | null>(null);
+  const [returning, setReturning] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -46,6 +54,17 @@ export default function UserLoansPage() {
     }
   }, [load, permissions.canLoanBetweenCompanies]);
 
+  const filteredLoans = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return loans;
+    return loans.filter(
+      (l) =>
+        l.equipment_code.toLowerCase().includes(q) ||
+        l.equipment_name.toLowerCase().includes(q) ||
+        l.borrower_display_name.toLowerCase().includes(q)
+    );
+  }, [loans, search]);
+
   if (!permissions.canLoanBetweenCompanies) {
     return (
       <EmptyState
@@ -56,32 +75,35 @@ export default function UserLoansPage() {
     );
   }
 
-  async function handleReturnLoan(loan: EnrichedEquipmentLoan) {
-    if (
-      !window.confirm(
-        `Confirmar a devolução de "${loan.equipment_code} - ${loan.equipment_name}" (${loan.quantity} un.) emprestado para ${loan.borrower_display_name}?`
-      )
-    ) {
-      return;
-    }
+  async function confirmReturnLoan() {
+    if (!returnConfirm) return;
+    setReturning(true);
     try {
       setError(null);
-      await apiFetch(`/api/loans/${loan.id}/return`, {
+      await apiFetch(`/api/loans/${returnConfirm.id}/return`, {
         method: "POST",
         body: JSON.stringify({
-          notes: `Devolução recebida de ${loan.borrower_display_name}`,
+          notes: `Devolução recebida de ${returnConfirm.borrower_display_name}`,
         }),
       });
+      toast.success(
+        `Devolução registrada (${returnConfirm.equipment_code}) e estoque liberado.`
+      );
+      setReturnConfirm(null);
       await load();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao registrar devolução."
-      );
+      const msg =
+        err instanceof Error ? err.message : "Erro ao registrar devolução.";
+      setError(msg);
+      toast.error(msg);
+      setReturnConfirm(null);
+    } finally {
+      setReturning(false);
     }
   }
 
-  const activeLoans = loans.filter((l) => l.status === "active");
-  const historyLoans = loans.filter((l) => l.status === "returned");
+  const activeLoans = filteredLoans.filter((l) => l.status === "active");
+  const historyLoans = filteredLoans.filter((l) => l.status === "returned");
 
   return (
     <div className="space-y-6">
@@ -108,6 +130,21 @@ export default function UserLoansPage() {
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
+        </div>
+      )}
+
+      {loans.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <div className="relative max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Buscar por código, equipamento ou pessoa..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="input-field pl-9"
+            />
+          </div>
         </div>
       )}
 
@@ -187,7 +224,7 @@ export default function UserLoansPage() {
                     <div className="mt-4 flex justify-end border-t border-slate-100 pt-3">
                       <button
                         type="button"
-                        onClick={() => handleReturnLoan(loan)}
+                        onClick={() => setReturnConfirm(loan)}
                         className="btn-secondary py-1.5 text-xs"
                       >
                         <CornerUpLeft className="h-3.5 w-3.5" />
@@ -251,7 +288,21 @@ export default function UserLoansPage() {
         open={createOpen}
         lockedBorrowerType="user"
         onClose={() => setCreateOpen(false)}
-        onCompleted={load}
+        onCompleted={() => {
+          toast.success("Empréstimo registrado com sucesso!");
+          load();
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(returnConfirm)}
+        onClose={() => setReturnConfirm(null)}
+        loading={returning}
+        onConfirm={confirmReturnLoan}
+        title="Confirmar Devolução de Empréstimo"
+        description={`Confirmar que "${returnConfirm?.equipment_code} - ${returnConfirm?.equipment_name}" (${returnConfirm?.quantity} un.) foi devolvido por ${returnConfirm?.borrower_display_name}?`}
+        confirmLabel="Confirmar Devolução"
+        variant="primary"
       />
     </div>
   );

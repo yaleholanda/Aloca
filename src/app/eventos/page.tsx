@@ -17,7 +17,9 @@ import {
 import { useSession } from "@/components/auth/SessionProvider";
 import { EventFormModal } from "@/components/events/EventFormModal";
 import { Badge } from "@/components/ui/Badge";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { useToast } from "@/components/ui/ToastProvider";
 import { EVENT_STATUS_LABELS, formatDateTime } from "@/lib/format";
 import { apiFetch } from "@/lib/http";
 import type { EventStatus, EventSummary } from "@/types/domain";
@@ -38,6 +40,7 @@ function eventBadgeVariant(status: EventStatus) {
 export default function EventsPage() {
   const router = useRouter();
   const { permissions } = useSession();
+  const toast = useToast();
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +49,8 @@ export default function EventsPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<EventSummary | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EventSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -78,20 +83,23 @@ export default function EventsPage() {
     });
   }, [events, search, statusFilter]);
 
-  async function handleDelete(ev: EventSummary) {
-    if (
-      !window.confirm(
-        `Excluir o evento "${ev.name}"? Todos os locais internos também serão removidos.`
-      )
-    ) {
-      return;
-    }
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
       setError(null);
-      await apiFetch(`/api/events/${ev.id}`, { method: "DELETE" });
+      await apiFetch(`/api/events/${deleteTarget.id}`, { method: "DELETE" });
+      toast.success(`Evento "${deleteTarget.name}" excluído.`);
+      setDeleteTarget(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao excluir evento.");
+      const msg =
+        err instanceof Error ? err.message : "Erro ao excluir evento.";
+      setError(msg);
+      toast.error(msg);
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -254,7 +262,7 @@ export default function EventsPage() {
                   {permissions.canDelete && (
                     <button
                       type="button"
-                      onClick={() => handleDelete(ev)}
+                      onClick={() => setDeleteTarget(ev)}
                       className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
                       title="Excluir evento (Admin)"
                     >
@@ -282,6 +290,9 @@ export default function EventsPage() {
           onClose={() => setModalOpen(false)}
           event={editing}
           onSaved={(createdId) => {
+            toast.success(
+              editing ? "Evento atualizado!" : "Evento criado com sucesso!"
+            );
             load();
             if (!editing && createdId) {
               router.push(`/eventos/${createdId}`);
@@ -289,6 +300,17 @@ export default function EventsPage() {
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        loading={deleting}
+        onConfirm={confirmDelete}
+        title="Excluir Evento"
+        description={`Tem certeza que deseja excluir o evento "${deleteTarget?.name}" e todos os seus setores internos? Esta ação não pode ser desfeita.`}
+        confirmLabel="Excluir Evento"
+        variant="danger"
+      />
     </div>
   );
 }

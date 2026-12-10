@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { SessionProvider } from "@/components/auth/SessionProvider";
 import { AppShell } from "@/components/layout/AppShell";
+import { ToastProvider } from "@/components/ui/ToastProvider";
 import { getSessionContext } from "@/lib/auth/session";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import "./globals.css";
@@ -37,9 +38,11 @@ export default async function RootLayout({
   return (
     <html lang="pt-BR" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="font-sans antialiased">
-        <SessionProvider initialSession={session}>
-          <AppShell storageMode={storageMode}>{children}</AppShell>
-        </SessionProvider>
+        <ToastProvider>
+          <SessionProvider initialSession={session}>
+            <AppShell storageMode={storageMode}>{children}</AppShell>
+          </SessionProvider>
+        </ToastProvider>
       </body>
     </html>
   );

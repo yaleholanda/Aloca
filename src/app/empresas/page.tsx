@@ -11,14 +11,17 @@ import {
 } from "lucide-react";
 import { useSession } from "@/components/auth/SessionProvider";
 import { Badge } from "@/components/ui/Badge";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/ToastProvider";
 import { formatDate } from "@/lib/format";
 import { apiFetch } from "@/lib/http";
 import type { Company } from "@/types/domain";
 
 export default function CompaniesPage() {
   const { session, permissions, switchCompany } = useSession();
+  const toast = useToast();
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -28,6 +31,8 @@ export default function CompaniesPage() {
   const [name, setName] = useState("");
   const [document, setDocument] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Company | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -107,20 +112,23 @@ export default function CompaniesPage() {
     }
   }
 
-  async function handleDelete(c: Company) {
-    if (
-      !window.confirm(
-        `Excluir a empresa "${c.name}" e todos os seus dados associados? Esta ação não pode ser desfeita.`
-      )
-    ) {
-      return;
-    }
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
       setError(null);
-      await apiFetch(`/api/companies/${c.id}`, { method: "DELETE" });
+      await apiFetch(`/api/companies/${deleteTarget.id}`, { method: "DELETE" });
+      toast.success(`Empresa "${deleteTarget.name}" excluída.`);
+      setDeleteTarget(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao excluir empresa.");
+      const msg =
+        err instanceof Error ? err.message : "Erro ao excluir empresa.";
+      setError(msg);
+      toast.error(msg);
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -203,7 +211,7 @@ export default function CompaniesPage() {
                         {!isActive && (
                           <button
                             type="button"
-                            onClick={() => handleDelete(c)}
+                            onClick={() => setDeleteTarget(c)}
                             className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
                             title="Excluir empresa"
                           >
@@ -278,6 +286,17 @@ export default function CompaniesPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        loading={deleting}
+        onConfirm={confirmDelete}
+        title="Excluir Empresa"
+        description={`Tem certeza que deseja excluir "${deleteTarget?.name}" e todos os equipamentos, eventos e usuários associados a ela? Esta ação é irreversível.`}
+        confirmLabel="Excluir Empresa"
+        variant="danger"
+      />
     </div>
   );
 }

@@ -40,68 +40,105 @@ export function AppShell({
     return <>{children}</>;
   }
 
-  const navItems = [
-    { href: "/", label: "Dashboard", shortLabel: "Início", icon: LayoutDashboard, show: true },
+  const navSections = [
     {
-      href: "/equipamentos",
-      label: session?.activeRole === "operator" ? "Reservados / Alocados" : "Equipamentos",
-      shortLabel: "Equip.",
-      icon: Boxes,
-      show: true,
-    },
-    { href: "/eventos", label: "Eventos", shortLabel: "Eventos", icon: CalendarRange, show: true },
-    {
-      href: "/emprestimos",
-      label: "Cessão",
-      shortLabel: "Cessão",
-      icon: Handshake,
-      show: permissions.canLoanBetweenCompanies,
-    },
-    {
-      href: "/emprestimos-usuarios",
-      label: "Empréstimo",
-      shortLabel: "Emprést.",
-      icon: UserCheck,
-      show: permissions.canLoanBetweenCompanies,
-    },
-    {
-      href: "/movimentacoes",
-      label: "Movimentações",
-      shortLabel: "Histórico",
-      icon: ArrowLeftRight,
-      show: true,
-    },
-    {
-      href: "/estoques",
-      label: "Locais de Estoque",
-      shortLabel: "Estoques",
-      icon: Warehouse,
-      show: permissions.canManageStockLocations,
+      title: "Operação",
+      items: [
+        {
+          href: "/",
+          label: "Dashboard",
+          shortLabel: "Início",
+          icon: LayoutDashboard,
+          show: true,
+        },
+        {
+          href: "/eventos",
+          label: "Eventos",
+          shortLabel: "Eventos",
+          icon: CalendarRange,
+          show: true,
+        },
+        {
+          href: "/equipamentos",
+          label:
+            session?.activeRole === "operator"
+              ? "Reservados / Alocados"
+              : "Equipamentos",
+          shortLabel: "Equip.",
+          icon: Boxes,
+          show: true,
+        },
+      ],
     },
     {
-      href: "/empresas",
-      label: "Empresas",
-      shortLabel: "Empresas",
-      icon: Building2,
-      show: permissions.canManageCompanies,
+      title: "Circulação & Auditoria",
+      items: [
+        {
+          href: "/emprestimos",
+          label: "Cessão",
+          shortLabel: "Cessão",
+          icon: Handshake,
+          show: permissions.canLoanBetweenCompanies,
+        },
+        {
+          href: "/emprestimos-usuarios",
+          label: "Empréstimo",
+          shortLabel: "Emprést.",
+          icon: UserCheck,
+          show: permissions.canLoanBetweenCompanies,
+        },
+        {
+          href: "/movimentacoes",
+          label: "Movimentações",
+          shortLabel: "Histórico",
+          icon: ArrowLeftRight,
+          show: true,
+        },
+      ],
     },
     {
-      href: "/usuarios",
-      label: "Usuários",
-      shortLabel: "Usuários",
-      icon: Users,
-      show: permissions.canManageUsers,
+      title: "Administração",
+      items: [
+        {
+          href: "/estoques",
+          label: "Locais de Estoque",
+          shortLabel: "Estoques",
+          icon: Warehouse,
+          show: permissions.canManageStockLocations,
+        },
+        {
+          href: "/empresas",
+          label: "Empresas",
+          shortLabel: "Empresas",
+          icon: Building2,
+          show: permissions.canManageCompanies,
+        },
+        {
+          href: "/usuarios",
+          label: "Usuários",
+          shortLabel: "Usuários",
+          icon: Users,
+          show: permissions.canManageUsers,
+        },
+        {
+          href: "/configuracoes",
+          label: "Configurações",
+          shortLabel: "Config",
+          icon: Settings,
+          show: true,
+        },
+      ],
     },
-    {
-      href: "/configuracoes",
-      label: "Configurações",
-      shortLabel: "Config",
-      icon: Settings,
-      show: true,
-    },
-  ].filter((item) => item.show);
+  ]
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((i) => i.show),
+    }))
+    .filter((section) => section.items.length > 0);
 
-  const mobileNavItems = navItems.slice(0, 5);
+  const mobileNavItems = navSections
+    .flatMap((s) => s.items)
+    .slice(0, 5);
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -169,29 +206,38 @@ export function AppShell({
           </div>
         )}
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                  active
-                    ? "bg-indigo-50 text-indigo-700"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                }`}
-              >
-                <Icon
-                  className={`h-4 w-4 ${
-                    active ? "text-indigo-600" : "text-slate-400"
-                  }`}
-                />
-                {item.label}
-              </Link>
-            );
-          })}
+        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-3">
+          {navSections.map((section) => (
+            <div key={section.title}>
+              <p className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                {section.title}
+              </p>
+              <div className="space-y-0.5">
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = isActive(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
+                        active
+                          ? "bg-indigo-50 text-indigo-700"
+                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                      }`}
+                    >
+                      <Icon
+                        className={`h-4 w-4 ${
+                          active ? "text-indigo-600" : "text-slate-400"
+                        }`}
+                      />
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
 
         <div className="space-y-2.5 border-t border-slate-200 p-3.5">

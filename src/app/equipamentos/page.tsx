@@ -22,7 +22,9 @@ import {
 import { EquipmentDetailDrawer } from "@/components/equipments/EquipmentDetailDrawer";
 import { EquipmentFormModal } from "@/components/equipments/EquipmentFormModal";
 import { Badge } from "@/components/ui/Badge";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { useToast } from "@/components/ui/ToastProvider";
 import {
   ALLOCATION_STATUS_LABELS,
   EQUIPMENT_STATUS_LABELS,
@@ -43,6 +45,7 @@ function statusVariant(status: EquipmentStatus) {
 
 export default function EquipmentsPage() {
   const { session, permissions } = useSession();
+  const toast = useToast();
   const isOperator = session?.activeRole === "operator";
 
   const [equipments, setEquipments] = useState<EquipmentWithAvailability[]>([]);
@@ -63,6 +66,11 @@ export default function EquipmentsPage() {
     useState<EquipmentWithAvailability | null>(null);
   const [loanTarget, setLoanTarget] =
     useState<EquipmentWithAvailability | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    type: "retire" | "delete";
+    eq: EquipmentWithAvailability;
+  } | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -103,47 +111,35 @@ export default function EquipmentsPage() {
     });
   }, [equipments, search, categoryFilter, typeFilter, statusFilter]);
 
-  async function handleRetire(eq: EquipmentWithAvailability) {
-    if (
-      !window.confirm(
-        `Dar baixa patrimonial em "${eq.code} - ${eq.name}"? O equipamento ficará inativo no inventário.`
-      )
-    ) {
-      return;
-    }
+  async function handleConfirmAction() {
+    if (!confirmAction) return;
+    setConfirmLoading(true);
+    setError(null);
     try {
-      setError(null);
-      await apiFetch(`/api/equipments/${eq.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          status: "retired",
-          performed_by: session?.user.fullName,
-        }),
-      });
+      const { type, eq } = confirmAction;
+      if (type === "retire") {
+        await apiFetch(`/api/equipments/${eq.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            status: "retired",
+            performed_by: session?.user.fullName,
+          }),
+        });
+        toast.success(`Baixa patrimonial registrada para ${eq.code}.`);
+      } else {
+        await apiFetch(`/api/equipments/${eq.id}`, { method: "DELETE" });
+        toast.success(`Equipamento ${eq.code} excluído.`);
+      }
+      setConfirmAction(null);
       await load();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao baixar equipamento."
-      );
-    }
-  }
-
-  async function handleDelete(eq: EquipmentWithAvailability) {
-    if (
-      !window.confirm(
-        `Excluir o equipamento "${eq.code} - ${eq.name}"? Esta ação não pode ser desfeita.`
-      )
-    ) {
-      return;
-    }
-    try {
-      setError(null);
-      await apiFetch(`/api/equipments/${eq.id}`, { method: "DELETE" });
-      await load();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao excluir equipamento."
-      );
+      const msg =
+        err instanceof Error ? err.message : "Erro ao concluir operação.";
+      setError(msg);
+      toast.error(msg);
+      setConfirmAction(null);
+    } finally {
+      setConfirmLoading(false);
     }
   }
 
@@ -461,7 +457,9 @@ export default function EquipmentsPage() {
                           eq.status !== "retired" && (
                             <button
                               type="button"
-                              onClick={() => handleRetire(eq)}
+                              onClick={() =>
+                                setConfirmAction({ type: "retire", eq })
+                              }
                               className="rounded-lg p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-800"
                               title="Baixar equipamento (Admin)"
                             >
@@ -472,7 +470,9 @@ export default function EquipmentsPage() {
                         {!eq.is_borrowed && permissions.canDelete && (
                           <button
                             type="button"
-                            onClick={() => handleDelete(eq)}
+                            onClick={() =>
+                              setConfirmAction({ type: "delete", eq })
+                            }
                             className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
                             title="Excluir (Admin)"
                           >
@@ -494,7 +494,14 @@ export default function EquipmentsPage() {
           open={modalOpen}
           onClose={() => setModalOpen(false)}
           equipment={editing}
-          onSaved={load}
+          onSaved={() => {
+            toast.success(
+              editing
+                ? "Equipamento atualizado com sucesso!"
+                : "Equipamento cadastrado com sucesso!"
+            );
+            load();
+          }}
         />
       )}
 
@@ -506,14 +513,43 @@ export default function EquipmentsPage() {
       <TransferCompanyModal
         equipment={transferTarget}
         onClose={() => setTransferTarget(null)}
-        onCompleted={load}
+        onCompleted={() => {
+          toast.success("Equipamento transferido para a empresa de destino!");
+          load();
+        }}
       />
 
       <LoanEquipmentModal
         open={Boolean(loanTarget)}
         preselectedEquipment={loanTarget}
         onClose={() => setLoanTarget(null)}
-        onCompleted={load}
+        onCompleted={() => {
+          toast.success("Operação registrada com sucesso!");
+          load();
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        onClose={() => setConfirmAction(null)}
+        loading={confirmLoading}
+        onConfirm={handleConfirmAction}
+        title={
+          confirmAction?.type === "retire"
+            ? "Confirmar Baixa Patrimonial"
+            : "Excluir Equipamento"
+        }
+        description={
+          confirmAction?.type === "retire"
+            ? `Tem certeza que deseja dar baixa em "${confirmAction.eq.code} - ${confirmAction.eq.name}"? Ele ficará inativo no inventário e não poderá mais ser alocado.`
+            : `Tem certeza que deseja excluir permanentemente "${confirmAction?.eq.code} - ${confirmAction?.eq.name}"? Esta ação não pode ser desfeita.`
+        }
+        confirmLabel={
+          confirmAction?.type === "retire"
+            ? "Confirmar Baixa"
+            : "Excluir Permanentemente"
+        }
+        variant="danger"
       />
     </div>
   );

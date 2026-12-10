@@ -17,6 +17,7 @@ import { useSession } from "@/components/auth/SessionProvider";
 import { EquipmentFormModal } from "@/components/equipments/EquipmentFormModal";
 import { EventFormModal } from "@/components/events/EventFormModal";
 import { Badge } from "@/components/ui/Badge";
+import { useToast } from "@/components/ui/ToastProvider";
 import {
   EVENT_STATUS_LABELS,
   MOVEMENT_ACTION_LABELS,
@@ -64,6 +65,7 @@ function actionBadgeVariant(action: MovementAction) {
 
 export default function DashboardPage() {
   const { session, permissions } = useSession();
+  const toast = useToast();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -133,6 +135,63 @@ export default function DashboardPage() {
           {error}
         </div>
       )}
+
+      {/* First-steps guide when company inventory is still empty */}
+      {!loading &&
+        data &&
+        data.kpis.total_equipment_records === 0 &&
+        permissions.canManageEquipments && (
+          <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5">
+            <h2 className="text-sm font-bold text-indigo-950">
+              Comece em 3 passos simples
+            </h2>
+            <p className="mt-0.5 text-xs text-indigo-800">
+              Siga esta ordem para manter o estoque e os eventos organizados
+              desde o primeiro dia:
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {permissions.canManageStockLocations && (
+                <Link
+                  href="/estoques"
+                  className="rounded-xl border border-indigo-200 bg-white p-3.5 transition hover:border-indigo-400"
+                >
+                  <p className="text-xs font-bold text-indigo-700">
+                    1. Locais de Estoque
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Defina os depósitos ou galpões onde seus equipamentos ficam
+                    guardados.
+                  </p>
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => setEqModalOpen(true)}
+                className="rounded-xl border border-indigo-200 bg-white p-3.5 text-left transition hover:border-indigo-400"
+              >
+                <p className="text-xs font-bold text-indigo-700">
+                  2. Cadastrar Equipamentos
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-600">
+                  Adicione itens únicos (patrimônio) ou lotes por quantidade.
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setEvModalOpen(true)}
+                className="rounded-xl border border-indigo-200 bg-white p-3.5 text-left transition hover:border-indigo-400"
+              >
+                <p className="text-xs font-bold text-indigo-700">
+                  3. Criar Evento e Alocar
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-600">
+                  Configure setores, horários, reserve ou aloque e imprima o
+                  checklist.
+                </p>
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
@@ -366,14 +425,20 @@ export default function DashboardPage() {
         <EquipmentFormModal
           open={eqModalOpen}
           onClose={() => setEqModalOpen(false)}
-          onSaved={load}
+          onSaved={() => {
+            toast.success("Equipamento salvo com sucesso!");
+            load();
+          }}
         />
       )}
       {permissions.canManageEvents && (
         <EventFormModal
           open={evModalOpen}
           onClose={() => setEvModalOpen(false)}
-          onSaved={() => load()}
+          onSaved={() => {
+            toast.success("Evento criado com sucesso!");
+            load();
+          }}
         />
       )}
     </div>

@@ -35,7 +35,9 @@ import {
 import { EventFormModal } from "@/components/events/EventFormModal";
 import { LocationFormModal } from "@/components/events/LocationFormModal";
 import { Badge } from "@/components/ui/Badge";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { useToast } from "@/components/ui/ToastProvider";
 import {
   EVENT_STATUS_LABELS,
   MOVEMENT_ACTION_LABELS,
@@ -68,6 +70,7 @@ export default function EventDetailPage() {
   const params = useParams<{ id: string }>();
   const eventId = params.id;
   const { permissions } = useSession();
+  const toast = useToast();
 
   const [event, setEvent] = useState<EventDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -98,6 +101,14 @@ export default function EventDetailPage() {
   const [returnTarget, setReturnTarget] = useState<EnrichedAllocation | null>(
     null
   );
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    variant: "danger" | "primary";
+    onRun: () => Promise<void>;
+  } | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -163,6 +174,17 @@ export default function EventDetailPage() {
     [event]
   );
 
+  async function executeConfirm() {
+    if (!confirmState) return;
+    setConfirmLoading(true);
+    try {
+      await confirmState.onRun();
+      setConfirmState(null);
+    } finally {
+      setConfirmLoading(false);
+    }
+  }
+
   async function handleExecuteScheduledMove(sm: EnrichedScheduledMove) {
     try {
       setError(null);
@@ -170,35 +192,44 @@ export default function EventDetailPage() {
         method: "POST",
         body: JSON.stringify({}),
       });
+      toast.success(
+        `Movimentação executada: ${sm.equipment_code} → ${sm.to_location_name}.`
+      );
       await load();
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "Erro ao executar movimentação agendada."
-      );
+          : "Erro ao executar movimentação agendada.";
+      setError(msg);
+      toast.error(msg);
     }
   }
 
-  async function handleCancelScheduledMove(sm: EnrichedScheduledMove) {
-    if (
-      !window.confirm(
-        `Cancelar o agendamento de "${sm.equipment_code}" para "${sm.to_location_name}"?`
-      )
-    ) {
-      return;
-    }
-    try {
-      setError(null);
-      await apiFetch(`/api/scheduled-moves/${sm.id}/cancel`, {
-        method: "POST",
-      });
-      await load();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao cancelar agendamento."
-      );
-    }
+  function handleCancelScheduledMove(sm: EnrichedScheduledMove) {
+    setConfirmState({
+      title: "Cancelar Movimentação Agendada",
+      description: `Deseja cancelar o agendamento de "${sm.equipment_code} - ${sm.equipment_name}" para "${sm.to_location_name}"?`,
+      confirmLabel: "Cancelar Agendamento",
+      variant: "danger",
+      onRun: async () => {
+        try {
+          setError(null);
+          await apiFetch(`/api/scheduled-moves/${sm.id}/cancel`, {
+            method: "POST",
+          });
+          toast.success("Agendamento cancelado.");
+          await load();
+        } catch (err) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : "Erro ao cancelar agendamento.";
+          setError(msg);
+          toast.error(msg);
+        }
+      },
+    });
   }
 
   async function handleStatusChange(nextStatus: EventStatus) {
@@ -209,24 +240,39 @@ export default function EventDetailPage() {
         method: "PATCH",
         body: JSON.stringify({ status: nextStatus }),
       });
+      toast.success(`Status do evento atualizado para "${EVENT_STATUS_LABELS[nextStatus]}".`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao alterar status.");
+      const msg =
+        err instanceof Error ? err.message : "Erro ao alterar status.";
+      setError(msg);
+      toast.error(msg);
     }
   }
 
-  async function handleDeleteLocation(loc: EventLocation) {
+  function handleDeleteLocation(loc: EventLocation) {
     if (!event) return;
-    if (!window.confirm(`Remover o local "${loc.name}" deste evento?`)) return;
-    try {
-      setError(null);
-      await apiFetch(`/api/events/${event.id}/locations/${loc.id}`, {
-        method: "DELETE",
-      });
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao remover local.");
-    }
+    setConfirmState({
+      title: "Remover Local do Evento",
+      description: `Tem certeza que deseja excluir o local "${loc.name}" deste evento?`,
+      confirmLabel: "Remover Local",
+      variant: "danger",
+      onRun: async () => {
+        try {
+          setError(null);
+          await apiFetch(`/api/events/${event.id}/locations/${loc.id}`, {
+            method: "DELETE",
+          });
+          toast.success(`Local "${loc.name}" removido.`);
+          await load();
+        } catch (err) {
+          const msg =
+            err instanceof Error ? err.message : "Erro ao remover local.";
+          setError(msg);
+          toast.error(msg);
+        }
+      },
+    });
   }
 
   async function handleConfirmReservation(alloc: EnrichedAllocation) {
@@ -238,29 +284,38 @@ export default function EventDetailPage() {
           notes: "Reserva confirmada e alocada em campo",
         }),
       });
+      toast.success(
+        `Reserva efetivada! ${alloc.equipment.code} agora está alocado em ${alloc.location.name}.`
+      );
       await load();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao efetivar reserva."
-      );
+      const msg =
+        err instanceof Error ? err.message : "Erro ao efetivar reserva.";
+      setError(msg);
+      toast.error(msg);
     }
   }
 
-  async function handleCancelReservation(alloc: EnrichedAllocation) {
-    if (
-      !window.confirm(
-        `Cancelar e excluir a reserva de "${alloc.equipment.code} - ${alloc.equipment.name}"?`
-      )
-    ) {
-      return;
-    }
-    try {
-      setError(null);
-      await apiFetch(`/api/allocations/${alloc.id}`, { method: "DELETE" });
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao cancelar reserva.");
-    }
+  function handleCancelReservation(alloc: EnrichedAllocation) {
+    setConfirmState({
+      title: "Cancelar Reserva",
+      description: `Deseja cancelar e excluir a reserva de "${alloc.equipment.code} - ${alloc.equipment.name}" (${alloc.quantity} un.)? As unidades voltarão a ficar disponíveis.`,
+      confirmLabel: "Cancelar Reserva",
+      variant: "danger",
+      onRun: async () => {
+        try {
+          setError(null);
+          await apiFetch(`/api/allocations/${alloc.id}`, { method: "DELETE" });
+          toast.success("Reserva cancelada e estoque liberado.");
+          await load();
+        } catch (err) {
+          const msg =
+            err instanceof Error ? err.message : "Erro ao cancelar reserva.";
+          setError(msg);
+          toast.error(msg);
+        }
+      },
+    });
   }
 
   if (loading) {
@@ -1154,14 +1209,22 @@ export default function EventDetailPage() {
             open={editEventOpen}
             onClose={() => setEditEventOpen(false)}
             event={event}
-            onSaved={() => load()}
+            onSaved={() => {
+              toast.success("Evento atualizado com sucesso!");
+              load();
+            }}
           />
           <LocationFormModal
             open={locationModalOpen}
             onClose={() => setLocationModalOpen(false)}
             eventId={event.id}
             location={editingLocation}
-            onSaved={load}
+            onSaved={() => {
+              toast.success(
+                editingLocation ? "Local atualizado!" : "Local adicionado ao evento!"
+              );
+              load();
+            }}
           />
         </>
       )}
@@ -1174,7 +1237,14 @@ export default function EventDetailPage() {
           locations={event.locations}
           defaultLocationId={allocateDefaultLoc}
           defaultMode={allocateMode}
-          onCompleted={load}
+          onCompleted={() => {
+            toast.success(
+              allocateMode === "reserve"
+                ? "Equipamento reservado para o evento!"
+                : "Equipamento alocado em campo!"
+            );
+            load();
+          }}
         />
       )}
 
@@ -1184,18 +1254,27 @@ export default function EventDetailPage() {
             allocation={moveTarget}
             locations={event.locations}
             onClose={() => setMoveTarget(null)}
-            onCompleted={load}
+            onCompleted={() => {
+              toast.success("Equipamento movimentado para o novo local!");
+              load();
+            }}
           />
           <ScheduleMoveModal
             allocation={scheduleTarget}
             locations={event.locations}
             onClose={() => setScheduleTarget(null)}
-            onCompleted={load}
+            onCompleted={() => {
+              toast.success("Movimentação agendada com sucesso!");
+              load();
+            }}
           />
           <TransferEventModal
             allocation={transferTarget}
             onClose={() => setTransferTarget(null)}
-            onCompleted={load}
+            onCompleted={() => {
+              toast.success("Equipamento transferido para o outro evento!");
+              load();
+            }}
           />
         </>
       )}
@@ -1203,7 +1282,21 @@ export default function EventDetailPage() {
       <ReturnAllocationModal
         allocation={returnTarget}
         onClose={() => setReturnTarget(null)}
-        onCompleted={load}
+        onCompleted={() => {
+          toast.success("Conferência registrada e estoque atualizado!");
+          load();
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onClose={() => setConfirmState(null)}
+        loading={confirmLoading}
+        onConfirm={executeConfirm}
+        title={confirmState?.title ?? ""}
+        description={confirmState?.description ?? ""}
+        confirmLabel={confirmState?.confirmLabel}
+        variant={confirmState?.variant ?? "danger"}
       />
     </div>
   );

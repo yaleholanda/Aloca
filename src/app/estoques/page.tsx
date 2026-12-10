@@ -19,8 +19,10 @@ import {
 } from "lucide-react";
 import { useSession } from "@/components/auth/SessionProvider";
 import { Badge } from "@/components/ui/Badge";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/ToastProvider";
 import { formatDate } from "@/lib/format";
 import { apiFetch } from "@/lib/http";
 import type { StockLocationWithStats } from "@/types/domain";
@@ -32,6 +34,7 @@ type DetailModalState = {
 
 export default function StockLocationsPage() {
   const { permissions } = useSession();
+  const toast = useToast();
   const [locations, setLocations] = useState<StockLocationWithStats[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +46,9 @@ export default function StockLocationsPage() {
   const [address, setAddress] = useState("");
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] =
+    useState<StockLocationWithStats | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [detailModal, setDetailModal] = useState<DetailModalState>(null);
 
@@ -131,6 +137,11 @@ export default function StockLocationsPage() {
         });
       }
       setModalOpen(false);
+      toast.success(
+        editing
+          ? "Local de estoque atualizado!"
+          : "Local de estoque cadastrado!"
+      );
       await load();
     } catch (err) {
       setError(
@@ -141,16 +152,27 @@ export default function StockLocationsPage() {
     }
   }
 
-  async function handleDelete(loc: StockLocationWithStats) {
-    if (!window.confirm(`Excluir o local de estoque "${loc.name}"?`)) return;
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
       setError(null);
-      await apiFetch(`/api/stock-locations/${loc.id}`, { method: "DELETE" });
+      await apiFetch(`/api/stock-locations/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      toast.success(`Local "${deleteTarget.name}" excluído.`);
+      setDeleteTarget(null);
       await load();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao excluir local de estoque."
-      );
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Erro ao excluir local de estoque.";
+      setError(msg);
+      toast.error(msg);
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -319,7 +341,7 @@ export default function StockLocationsPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDelete(loc)}
+                  onClick={() => setDeleteTarget(loc)}
                   className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
                   title="Excluir local"
                 >
@@ -535,6 +557,17 @@ export default function StockLocationsPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        loading={deleting}
+        onConfirm={confirmDelete}
+        title="Excluir Local de Estoque"
+        description={`Tem certeza que deseja excluir o local "${deleteTarget?.name}"? Os equipamentos permanecerão no inventário, mas perderão este vínculo.`}
+        confirmLabel="Excluir Local"
+        variant="danger"
+      />
     </div>
   );
 }
