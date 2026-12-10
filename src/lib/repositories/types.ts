@@ -9,6 +9,8 @@ import type {
   EventRecord,
   LoanStatus,
   MovementLog,
+  ScheduledMove,
+  ScheduledMoveStatus,
   StockLocation,
 } from "@/types/domain";
 
@@ -130,6 +132,24 @@ export interface AlocaRepository {
     id: string,
     patch: Partial<Omit<EquipmentLoan, "id" | "created_at" | "updated_at">>
   ): Promise<EquipmentLoan>;
+
+  // Scheduled Moves inside Events
+  listScheduledMoves(filters: {
+    companyId: string;
+    eventId?: string;
+    allocationId?: string;
+    status?: ScheduledMoveStatus;
+  }): Promise<ScheduledMove[]>;
+  getScheduledMoveById(id: string): Promise<ScheduledMove | null>;
+  createScheduledMove(
+    data: Omit<ScheduledMove, "id" | "created_at" | "updated_at">
+  ): Promise<ScheduledMove>;
+  updateScheduledMove(
+    id: string,
+    patch: Partial<
+      Omit<ScheduledMove, "id" | "company_id" | "created_at" | "updated_at">
+    >
+  ): Promise<ScheduledMove>;
 
   // Movement Logs
   listMovementLogs(filters: {

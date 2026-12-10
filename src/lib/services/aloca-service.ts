@@ -11,6 +11,7 @@ import type {
   EnrichedAllocation,
   EnrichedEquipmentLoan,
   EnrichedMovementLog,
+  EnrichedScheduledMove,
   Equipment,
   EquipmentStatus,
   EquipmentWithAvailability,
@@ -21,6 +22,7 @@ import type {
   EventSummary,
   MemberStatus,
   ReturnCondition,
+  ScheduledMove,
   StockLocation,
   StockLocationAllocationRef,
   StockLocationLoanRef,
@@ -1342,6 +1344,7 @@ export class AlocaService {
       allLocations,
       logs,
       companies,
+      scheduledMoves,
     ] = await Promise.all([
       this.repo.listLocations(this.actor.companyId, id),
       this.repo.listAllocations({
@@ -1356,6 +1359,10 @@ export class AlocaService {
         eventId: id,
       }),
       this.repo.listCompanies(),
+      this.repo.listScheduledMoves({
+        companyId: this.actor.companyId,
+        eventId: id,
+      }),
     ]);
 
     const equipmentMap = new Map(equipments.map((e) => [e.id, e]));
@@ -1373,6 +1380,20 @@ export class AlocaService {
         })
         .filter((item): item is EnrichedAllocation => item !== null);
 
+    const enrichedScheduledMoves: EnrichedScheduledMove[] = scheduledMoves.map(
+      (sm) => {
+        const eq = equipmentMap.get(sm.equipment_id);
+        return {
+          ...sm,
+          equipment_code: eq?.code ?? "—",
+          equipment_name: eq?.name ?? "Equipamento",
+          equipment_tracking_type: eq?.tracking_type ?? "unique",
+          from_location_name: locationMap.get(sm.from_location_id)?.name ?? "Local",
+          to_location_name: locationMap.get(sm.to_location_id)?.name ?? "Local",
+        };
+      }
+    );
+
     return {
       ...event,
       locations,
@@ -1384,6 +1405,7 @@ export class AlocaService {
       returned_allocations: enrich(
         allEventAllocs.filter((a) => a.status === "returned")
       ),
+      scheduled_moves: enrichedScheduledMoves,
       movements: this.enrichLogs(
         logs,
         equipmentMap,
@@ -2221,6 +2243,169 @@ export class AlocaService {
       returned_quantity: returnQty,
       remaining_quantity: remainingQty,
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Scheduled Moves inside Events (Admin & Supervisor)
+  // ---------------------------------------------------------------------------
+  async createScheduledMove(
+    allocationId: string,
+    input: {
+      to_location_id: string;
+      scheduled_for: string;
+      quantity?: number;
+      performed_by?: string;
+      notes?: string | null;
+    }
+  ): Promise<ScheduledMove> {
+    this.requirePermission(
+      this.perms.canAllocate,
+      "agendar movimentações de equipamentos"
+    );
+
+    const allocation = await this.repo.getAllocationById(allocationId);
+    if (
+      !allocation ||
+      allocation.company_id !== this.actor.companyId ||
+      allocation.status !== "allocated"
+    ) {
+      throw new DomainError(
+        "Alocação ativa não encontrada para agendar movimentação.",
+        404
+      );
+    }
+
+    const [equipment, destLocation, existingPending] = await Promise.all([
+      this.repo.getEquipmentById(allocation.equipment_id),
+      this.repo.getLocationById(input.to_location_id),
+      this.repo.listScheduledMoves({
+        companyId: this.actor.companyId,
+        allocationId: allocation.id,
+        status: "pending",
+      }),
+    ]);
+
+    if (!equipment) throw new DomainError("Equipamento não encontrado.", 404);
+    if (!destLocation || destLocation.event_id !== allocation.event_id) {
+      throw new DomainError(
+        "O local de destino deve pertencer ao mesmo evento.",
+        400
+      );
+    }
+    if (destLocation.id === allocation.current_location_id) {
+      throw new DomainError(
+        "Escolha um local de destino diferente do local atual do equipamento.",
+        400
+      );
+    }
+
+    const scheduledDate = new Date(input.scheduled_for);
+    if (Number.isNaN(scheduledDate.getTime())) {
+      throw new DomainError("Data/hora de agendamento inválida.", 400);
+    }
+
+    const moveQty =
+      equipment.tracking_type === "unique"
+        ? 1
+        : (input.quantity ?? allocation.quantity);
+
+    const alreadyScheduledQty = existingPending.reduce(
+      (sum, m) => sum + m.quantity,
+      0
+    );
+    const maxSchedulable = allocation.quantity - alreadyScheduledQty;
+
+    if (moveQty < 1 || moveQty > maxSchedulable) {
+      throw new DomainError(
+        maxSchedulable <= 0
+          ? "Todas as unidades deste local já possuem movimentação agendada pendente."
+          : `Quantidade inválida para agendamento. Disponível para agendar: ${maxSchedulable}.`,
+        409
+      );
+    }
+
+    return this.repo.createScheduledMove({
+      company_id: this.actor.companyId,
+      event_id: allocation.event_id,
+      allocation_id: allocation.id,
+      equipment_id: allocation.equipment_id,
+      from_location_id: allocation.current_location_id,
+      to_location_id: destLocation.id,
+      quantity: moveQty,
+      scheduled_for: scheduledDate.toISOString(),
+      status: "pending",
+      scheduled_by: this.performer(input.performed_by),
+      executed_at: null,
+      executed_by: null,
+      notes: input.notes?.trim() || null,
+    });
+  }
+
+  async executeScheduledMove(
+    scheduledMoveId: string,
+    input: { performed_by?: string; notes?: string | null }
+  ): Promise<ScheduledMove> {
+    this.requirePermission(
+      this.perms.canAllocate,
+      "executar movimentações agendadas"
+    );
+
+    const move = await this.repo.getScheduledMoveById(scheduledMoveId);
+    if (
+      !move ||
+      move.company_id !== this.actor.companyId ||
+      move.status !== "pending"
+    ) {
+      throw new DomainError("Movimentação agendada pendente não encontrada.", 404);
+    }
+
+    if (!move.allocation_id) {
+      throw new DomainError(
+        "A alocação original deste agendamento não existe mais.",
+        409
+      );
+    }
+
+    const who = this.performer(input.performed_by);
+    const noteText =
+      input.notes?.trim() ||
+      (move.notes
+        ? `[Agendada] ${move.notes}`
+        : "Movimentação agendada executada");
+
+    await this.moveAllocationLocation(move.allocation_id, {
+      to_location_id: move.to_location_id,
+      quantity: move.quantity,
+      performed_by: who,
+      notes: noteText,
+    });
+
+    return this.repo.updateScheduledMove(move.id, {
+      status: "executed",
+      executed_at: new Date().toISOString(),
+      executed_by: who,
+      notes: input.notes?.trim() || move.notes,
+    });
+  }
+
+  async cancelScheduledMove(scheduledMoveId: string): Promise<ScheduledMove> {
+    this.requirePermission(
+      this.perms.canAllocate,
+      "cancelar movimentações agendadas"
+    );
+
+    const move = await this.repo.getScheduledMoveById(scheduledMoveId);
+    if (
+      !move ||
+      move.company_id !== this.actor.companyId ||
+      move.status !== "pending"
+    ) {
+      throw new DomainError("Movimentação agendada pendente não encontrada.", 404);
+    }
+
+    return this.repo.updateScheduledMove(move.id, {
+      status: "cancelled",
+    });
   }
 
   // ---------------------------------------------------------------------------

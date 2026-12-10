@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { useSession } from "@/components/auth/SessionProvider";
 import { Modal } from "@/components/ui/Modal";
+import { toDateTimeLocalInput } from "@/lib/format";
 import { apiFetch } from "@/lib/http";
 import type {
   EnrichedAllocation,
@@ -918,6 +919,238 @@ export function ReturnAllocationModal({
           </button>
           <button type="submit" className="btn-primary" disabled={submitting}>
             {submitting ? "Registrando..." : "Confirmar Conferência e Recolhimento"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 5. Agendar Movimentação para Outro Local do Evento (Admin / Supervisor)
+// ---------------------------------------------------------------------------
+export function ScheduleMoveModal({
+  allocation,
+  locations,
+  onClose,
+  onCompleted,
+}: {
+  allocation: EnrichedAllocation | null;
+  locations: EventLocation[];
+  onClose: () => void;
+  onCompleted: () => void;
+}) {
+  const { session } = useSession();
+  const otherLocations = locations.filter(
+    (l) => l.id !== allocation?.current_location_id
+  );
+  const [toLocationId, setToLocationId] = useState("");
+  const [scheduledFor, setScheduledFor] = useState("");
+  const [quantity, setQuantity] = useState(1);
+  const [performedBy, setPerformedBy] = useState("");
+  const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!allocation) return;
+    setError(null);
+    setNotes("");
+    setPerformedBy(session?.user.fullName || "Operador");
+    setQuantity(allocation.quantity);
+    const dest = locations.find((l) => l.id !== allocation.current_location_id);
+    setToLocationId(dest?.id ?? "");
+    const nextHour = new Date(Date.now() + 3600_000);
+    nextHour.setSeconds(0, 0);
+    setScheduledFor(toDateTimeLocalInput(nextHour.toISOString()));
+  }, [allocation, locations, session?.user.fullName]);
+
+  if (!allocation) return null;
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!allocation || !toLocationId || !scheduledFor) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/allocations/${allocation.id}/schedule-move`, {
+        method: "POST",
+        body: JSON.stringify({
+          to_location_id: toLocationId,
+          scheduled_for: new Date(scheduledFor).toISOString(),
+          quantity:
+            allocation.equipment.tracking_type === "bulk"
+              ? Number(quantity)
+              : 1,
+          performed_by:
+            performedBy.trim() || session?.user.fullName || "Operador",
+          notes: notes.trim() || null,
+        }),
+      });
+      onCompleted();
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Erro ao agendar movimentação."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={Boolean(allocation)}
+      onClose={onClose}
+      title="Agendar Movimentação para Outro Local"
+      description="Programe a data e o horário em que este equipamento deverá mudar de setor dentro do evento."
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+            {error}
+          </div>
+        )}
+
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+          <p className="font-mono font-semibold text-indigo-600">
+            {allocation.equipment.code}
+          </p>
+          <p className="font-semibold text-slate-900">
+            {allocation.equipment.name}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-slate-600">
+            <span>
+              Origem: <strong>{allocation.location.name}</strong>
+            </span>
+            <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+            <span>
+              Destino:{" "}
+              <strong className="text-sky-700">
+                {otherLocations.find((l) => l.id === toLocationId)?.name ?? "—"}
+              </strong>
+            </span>
+          </div>
+        </div>
+
+        {otherLocations.length === 0 ? (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            Cadastre pelo menos mais um local/setor neste evento para agendar
+            uma movimentação.
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Local de Destino *
+                </label>
+                <select
+                  value={toLocationId}
+                  onChange={(e) => setToLocationId(e.target.value)}
+                  className="input-field"
+                  required
+                >
+                  {otherLocations.map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.name}
+                      {loc.operating_start_time && loc.operating_end_time
+                        ? ` (${loc.operating_start_time}–${loc.operating_end_time})`
+                        : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Data e Horário Agendado *
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={scheduledFor}
+                  onChange={(e) => setScheduledFor(e.target.value)}
+                  className="input-field"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {allocation.equipment.tracking_type === "bulk" &&
+              allocation.quantity > 1 ? (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Qtd. a mover (de {allocation.quantity}) *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={allocation.quantity}
+                    value={quantity}
+                    onChange={(e) => setQuantity(Number(e.target.value))}
+                    className="input-field"
+                    required
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Quantidade
+                  </label>
+                  <input
+                    type="text"
+                    disabled
+                    value={`${allocation.quantity} unidade(s)`}
+                    className="input-field"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Agendado por *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={performedBy}
+                  onChange={(e) => setPerformedBy(e.target.value)}
+                  className="input-field"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Motivo / Instruções para a Equipe
+              </label>
+              <input
+                type="text"
+                placeholder="Ex: Mover logo após o encerramento da palestra da manhã"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="input-field"
+              />
+            </div>
+          </>
+        )}
+
+        <div className="flex justify-end gap-2.5 border-t border-slate-200 pt-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-secondary"
+            disabled={submitting}
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            className="btn-primary"
+            disabled={submitting || otherLocations.length === 0}
+          >
+            {submitting ? "Agendando..." : "Confirmar Agendamento"}
           </button>
         </div>
       </form>

@@ -7,7 +7,7 @@ import type {
   TrackingType,
 } from "@/types/domain";
 
-export const APP_VERSION = "0.2.1";
+export const APP_VERSION = "0.2.2";
 
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";

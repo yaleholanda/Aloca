@@ -9,6 +9,7 @@ export type AllocationStatus = "reserved" | "allocated" | "returned";
 export type ReturnCondition = "ok" | "damaged" | "missing_parts";
 export type LoanStatus = "active" | "returned";
 export type LoanBorrowerType = "company" | "user";
+export type ScheduledMoveStatus = "pending" | "executed" | "cancelled";
 export type MovementAction =
   | "reserve"
   | "allocate"
@@ -295,10 +296,38 @@ export interface EventSummary extends EventRecord {
   allocated_units_count: number;
 }
 
+export interface ScheduledMove {
+  id: string;
+  company_id: string;
+  event_id: string;
+  allocation_id: string | null;
+  equipment_id: string;
+  from_location_id: string;
+  to_location_id: string;
+  quantity: number;
+  scheduled_for: string;
+  status: ScheduledMoveStatus;
+  scheduled_by: string;
+  executed_at: string | null;
+  executed_by: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EnrichedScheduledMove extends ScheduledMove {
+  equipment_code: string;
+  equipment_name: string;
+  equipment_tracking_type: TrackingType;
+  from_location_name: string;
+  to_location_name: string;
+}
+
 export interface EventDetail extends EventRecord {
   locations: EventLocation[];
   allocations: EnrichedAllocation[];
   returned_allocations: EnrichedAllocation[];
+  scheduled_moves: EnrichedScheduledMove[];
   movements: EnrichedMovementLog[];
 }
 

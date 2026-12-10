@@ -492,4 +492,96 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     expect(updated.operating_start_time).toBe("19:00");
     expect(updated.operating_end_time).toBe("03:00");
   });
+
+  it("agenda, executa e cancela movimentações de equipamentos entre locais do mesmo evento", async () => {
+    const { adminA, supervisorA, operatorA } = await setupMultiCompanyFixture();
+
+    const cabos = await adminA.createEquipment({
+      code: "CAB-AG-01",
+      name: "Cabo HDMI 15m",
+      category: "Cabos / Acessórios",
+      tracking_type: "bulk",
+      total_quantity: 10,
+      status: "available",
+    });
+
+    const ev = await supervisorA.createEvent({
+      name: "Congresso Multi-Salas",
+      venue_name: "Centro Expo",
+      start_date: "2026-12-10T08:00:00Z",
+      end_date: "2026-12-11T22:00:00Z",
+      status: "active",
+      initial_locations: [
+        { name: "Auditório A" },
+        { name: "Palco Principal" },
+        { name: "Sala VIP" },
+      ],
+    });
+
+    const audA = ev.locations.find((l) => l.name === "Auditório A")!;
+    const palco = ev.locations.find((l) => l.name === "Palco Principal")!;
+    const vip = ev.locations.find((l) => l.name === "Sala VIP")!;
+
+    const alloc = await supervisorA.allocateEquipment({
+      equipment_id: cabos.id,
+      event_id: ev.id,
+      location_id: audA.id,
+      quantity: 10,
+      mode: "allocate",
+    });
+
+    // Operador não pode agendar movimentação
+    await expect(
+      operatorA.createScheduledMove(alloc.id, {
+        to_location_id: palco.id,
+        scheduled_for: "2026-12-10T14:00:00Z",
+        quantity: 4,
+      })
+    ).rejects.toThrow(DomainError);
+
+    // Supervisor agenda 4 cabos para Palco e 6 para Sala VIP
+    const sm1 = await supervisorA.createScheduledMove(alloc.id, {
+      to_location_id: palco.id,
+      scheduled_for: "2026-12-10T14:00:00Z",
+      quantity: 4,
+      notes: "Após palestra da manhã",
+    });
+
+    const sm2 = await supervisorA.createScheduledMove(alloc.id, {
+      to_location_id: vip.id,
+      scheduled_for: "2026-12-10T16:00:00Z",
+      quantity: 6,
+    });
+
+    // Não permite agendar acima das 10 unidades alocadas
+    await expect(
+      supervisorA.createScheduledMove(alloc.id, {
+        to_location_id: palco.id,
+        scheduled_for: "2026-12-10T18:00:00Z",
+        quantity: 1,
+      })
+    ).rejects.toThrow(DomainError);
+
+    // Executa o primeiro agendamento (move 4 cabos para Palco)
+    const executed = await supervisorA.executeScheduledMove(sm1.id, {});
+    expect(executed.status).toBe("executed");
+
+    // Cancela o segundo agendamento
+    const cancelled = await supervisorA.cancelScheduledMove(sm2.id);
+    expect(cancelled.status).toBe("cancelled");
+
+    const detail = await supervisorA.getEventDetail(ev.id);
+    const allocPalco = detail.allocations.find(
+      (a) => a.current_location_id === palco.id
+    );
+    const allocAudA = detail.allocations.find(
+      (a) => a.current_location_id === audA.id
+    );
+    expect(allocPalco?.quantity).toBe(4);
+    expect(allocAudA?.quantity).toBe(6);
+    expect(detail.scheduled_moves).toHaveLength(2);
+    expect(detail.movements.some((m) => m.action === "move_location")).toBe(
+      true
+    );
+  });
 });

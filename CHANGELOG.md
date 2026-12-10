@@ -4,6 +4,15 @@ Todas as alterações relevantes do **Aloca** são documentadas neste arquivo.
 
 Este projeto segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Semantic Versioning (SemVer)](https://semver.org/lang/pt-BR/).
 
+## [0.2.2] - 2026-12-10
+
+### Adicionado
+- **Movimentações Agendadas em Eventos** (`008_scheduled_moves.sql`): agendamento de troca de local dentro de um evento com data/hora, quantidade total ou parcial, exibição inline no card do equipamento e aba **Agendadas** com execução em 1 clique ou cancelamento.
+- **Horários Específicos de Funcionamento nos Locais de Eventos** (`007_event_location_hours.sql`): horário de início, término e observação de dias/turnos por setor do evento.
+- **Proteção de Usuário Super** (`006_protect_super_admin.sql`): bloqueio em banco (trigger), API e interface impedindo exclusão, inativação ou mudança de nível de acesso de `yale.brasileiro@gmail.com`.
+- **Locais de Estoque em Linha Única**: visualização limpa em linha única com links clicáveis condicionais (Reservados, Em Eventos, Emprestados e Cedidos) exibindo os destinos exatos.
+- **Separação de Menus Cessão / Empréstimo**: menus distintos para **Cessão** (empresas) e **Empréstimo** (usuários).
+
 ## [0.2.1] - 2026-12-10
 
 ### Adicionado

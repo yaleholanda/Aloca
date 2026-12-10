@@ -12,6 +12,8 @@ import type {
   EventRecord,
   LoanStatus,
   MovementLog,
+  ScheduledMove,
+  ScheduledMoveStatus,
   StockLocation,
 } from "@/types/domain";
 import type { AlocaRepository } from "./types";
@@ -25,6 +27,7 @@ interface LocalStoreData {
   event_locations: EventLocation[];
   allocations: Allocation[];
   equipment_loans: EquipmentLoan[];
+  scheduled_moves: ScheduledMove[];
   movement_logs: MovementLog[];
 }
 
@@ -38,6 +41,7 @@ function createEmptyStore(): LocalStoreData {
     event_locations: [],
     allocations: [],
     equipment_loans: [],
+    scheduled_moves: [],
     movement_logs: [],
   };
 }
@@ -85,6 +89,7 @@ function createSeedStore(): LocalStoreData {
     event_locations: [],
     allocations: [],
     equipment_loans: [],
+    scheduled_moves: [],
     movement_logs: [],
   };
 }
@@ -725,6 +730,73 @@ export class LocalFileRepository implements AlocaRepository {
     };
     this.writeStore(store);
     return store.equipment_loans[idx];
+  }
+
+  // Scheduled Moves
+  async listScheduledMoves(filters: {
+    companyId: string;
+    eventId?: string;
+    allocationId?: string;
+    status?: ScheduledMoveStatus;
+  }): Promise<ScheduledMove[]> {
+    const list = this.readStore().scheduled_moves ?? [];
+    return list
+      .filter((s) => {
+        if (s.company_id !== filters.companyId) return false;
+        if (filters.eventId && s.event_id !== filters.eventId) return false;
+        if (filters.allocationId && s.allocation_id !== filters.allocationId) {
+          return false;
+        }
+        if (filters.status && s.status !== filters.status) return false;
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          new Date(a.scheduled_for).getTime() -
+          new Date(b.scheduled_for).getTime()
+      );
+  }
+
+  async getScheduledMoveById(id: string): Promise<ScheduledMove | null> {
+    return (
+      (this.readStore().scheduled_moves ?? []).find((s) => s.id === id) ?? null
+    );
+  }
+
+  async createScheduledMove(
+    data: Omit<ScheduledMove, "id" | "created_at" | "updated_at">
+  ): Promise<ScheduledMove> {
+    const store = this.readStore();
+    if (!store.scheduled_moves) store.scheduled_moves = [];
+    const now = new Date().toISOString();
+    const move: ScheduledMove = {
+      ...data,
+      id: randomUUID(),
+      created_at: now,
+      updated_at: now,
+    };
+    store.scheduled_moves.push(move);
+    this.writeStore(store);
+    return move;
+  }
+
+  async updateScheduledMove(
+    id: string,
+    patch: Partial<
+      Omit<ScheduledMove, "id" | "company_id" | "created_at" | "updated_at">
+    >
+  ): Promise<ScheduledMove> {
+    const store = this.readStore();
+    if (!store.scheduled_moves) store.scheduled_moves = [];
+    const idx = store.scheduled_moves.findIndex((s) => s.id === id);
+    if (idx === -1) throw new Error("Movimentação agendada não encontrada.");
+    store.scheduled_moves[idx] = {
+      ...store.scheduled_moves[idx],
+      ...patch,
+      updated_at: new Date().toISOString(),
+    };
+    this.writeStore(store);
+    return store.scheduled_moves[idx];
   }
 
   // Movement Logs

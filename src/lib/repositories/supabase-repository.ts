@@ -10,6 +10,8 @@ import type {
   EventRecord,
   LoanStatus,
   MovementLog,
+  ScheduledMove,
+  ScheduledMoveStatus,
   StockLocation,
 } from "@/types/domain";
 import type { AlocaRepository } from "./types";
@@ -506,6 +508,63 @@ export class SupabaseRepository implements AlocaRepository {
   ): Promise<EquipmentLoan> {
     const res = await this.db
       .from("equipment_loans")
+      .update(patch)
+      .eq("id", id)
+      .select("*")
+      .single();
+    return unwrap(res);
+  }
+
+  // Scheduled Moves
+  async listScheduledMoves(filters: {
+    companyId: string;
+    eventId?: string;
+    allocationId?: string;
+    status?: ScheduledMoveStatus;
+  }): Promise<ScheduledMove[]> {
+    let query = this.db
+      .from("scheduled_moves")
+      .select("*")
+      .eq("company_id", filters.companyId)
+      .order("scheduled_for", { ascending: true });
+    if (filters.eventId) query = query.eq("event_id", filters.eventId);
+    if (filters.allocationId) {
+      query = query.eq("allocation_id", filters.allocationId);
+    }
+    if (filters.status) query = query.eq("status", filters.status);
+    const res = await query;
+    return unwrap(res);
+  }
+
+  async getScheduledMoveById(id: string): Promise<ScheduledMove | null> {
+    const res = await this.db
+      .from("scheduled_moves")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+    if (res.error) throw new Error(res.error.message);
+    return res.data;
+  }
+
+  async createScheduledMove(
+    data: Omit<ScheduledMove, "id" | "created_at" | "updated_at">
+  ): Promise<ScheduledMove> {
+    const res = await this.db
+      .from("scheduled_moves")
+      .insert(data)
+      .select("*")
+      .single();
+    return unwrap(res);
+  }
+
+  async updateScheduledMove(
+    id: string,
+    patch: Partial<
+      Omit<ScheduledMove, "id" | "company_id" | "created_at" | "updated_at">
+    >
+  ): Promise<ScheduledMove> {
+    const res = await this.db
+      .from("scheduled_moves")
       .update(patch)
       .eq("id", id)
       .select("*")

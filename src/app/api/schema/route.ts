@@ -16,6 +16,7 @@ export async function GET() {
     "005_user_loans.sql",
     "006_protect_super_admin.sql",
     "007_event_location_hours.sql",
+    "008_scheduled_moves.sql",
   ];
   const sql = files
     .map((f) => {

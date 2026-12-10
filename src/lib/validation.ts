@@ -148,6 +148,19 @@ export const moveLocationSchema = z.object({
   notes: z.string().trim().max(500).optional().nullable(),
 });
 
+export const scheduleMoveSchema = z.object({
+  to_location_id: z.string().min(1, "Local de destino é obrigatório"),
+  scheduled_for: z.string().min(1, "Data e hora do agendamento são obrigatórias"),
+  quantity: z.coerce.number().int().min(1, "Quantidade mínima é 1").optional(),
+  performed_by: z.string().trim().max(100).optional(),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
+export const executeScheduledMoveSchema = z.object({
+  performed_by: z.string().trim().max(100).optional(),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
 export const transferEventSchema = z.object({
   to_event_id: z.string().min(1, "Evento de destino é obrigatório"),
   to_location_id: z.string().min(1, "Local de destino é obrigatório"),

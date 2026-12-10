@@ -8,6 +8,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   BookmarkCheck,
+  CalendarClock,
   CalendarRange,
   CheckCircle2,
   ClipboardCheck,
@@ -20,12 +21,14 @@ import {
   Search,
   Trash2,
   User,
+  XCircle,
 } from "lucide-react";
 import { useSession } from "@/components/auth/SessionProvider";
 import {
   AllocateEquipmentModal,
   MoveLocationModal,
   ReturnAllocationModal,
+  ScheduleMoveModal,
   TransferEventModal,
 } from "@/components/events/AllocationActionModals";
 import { EventFormModal } from "@/components/events/EventFormModal";
@@ -41,6 +44,7 @@ import {
 import { apiFetch } from "@/lib/http";
 import type {
   EnrichedAllocation,
+  EnrichedScheduledMove,
   EventDetail,
   EventLocation,
   EventStatus,
@@ -68,7 +72,7 @@ export default function EventDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<
-    "locations" | "reserved" | "checkin" | "history"
+    "locations" | "reserved" | "scheduled" | "checkin" | "history"
   >("locations");
   const [search, setSearch] = useState("");
 
@@ -86,6 +90,8 @@ export default function EventDetailPage() {
     string | undefined
   >(undefined);
   const [moveTarget, setMoveTarget] = useState<EnrichedAllocation | null>(null);
+  const [scheduleTarget, setScheduleTarget] =
+    useState<EnrichedAllocation | null>(null);
   const [transferTarget, setTransferTarget] =
     useState<EnrichedAllocation | null>(null);
   const [returnTarget, setReturnTarget] = useState<EnrichedAllocation | null>(
@@ -145,6 +151,54 @@ export default function EventDetailPage() {
         a.location.name.toLowerCase().includes(q)
     );
   }, [reservedItems, search]);
+
+  const pendingScheduledMoves = useMemo(
+    () => (event?.scheduled_moves ?? []).filter((m) => m.status === "pending"),
+    [event]
+  );
+
+  const pastScheduledMoves = useMemo(
+    () => (event?.scheduled_moves ?? []).filter((m) => m.status !== "pending"),
+    [event]
+  );
+
+  async function handleExecuteScheduledMove(sm: EnrichedScheduledMove) {
+    try {
+      setError(null);
+      await apiFetch(`/api/scheduled-moves/${sm.id}/execute`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      await load();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao executar movimentação agendada."
+      );
+    }
+  }
+
+  async function handleCancelScheduledMove(sm: EnrichedScheduledMove) {
+    if (
+      !window.confirm(
+        `Cancelar o agendamento de "${sm.equipment_code}" para "${sm.to_location_name}"?`
+      )
+    ) {
+      return;
+    }
+    try {
+      setError(null);
+      await apiFetch(`/api/scheduled-moves/${sm.id}/cancel`, {
+        method: "POST",
+      });
+      await load();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Erro ao cancelar agendamento."
+      );
+    }
+  }
 
   async function handleStatusChange(nextStatus: EventStatus) {
     if (!event) return;
@@ -379,6 +433,17 @@ export default function EventDetailPage() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab("scheduled")}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              activeTab === "scheduled"
+                ? "bg-sky-600 text-white"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            Agendadas ({pendingScheduledMoves.length})
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab("checkin")}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               activeTab === "checkin"
@@ -555,6 +620,59 @@ export default function EventDetailPage() {
                             </Badge>
                           </div>
 
+                          {/* Inline pending scheduled moves for this allocation */}
+                          {pendingScheduledMoves
+                            .filter((sm) => sm.allocation_id === alloc.id)
+                            .map((sm) => {
+                              const isDue =
+                                new Date(sm.scheduled_for).getTime() <=
+                                Date.now();
+                              return (
+                                <div
+                                  key={sm.id}
+                                  className={`mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-[11px] ${
+                                    isDue
+                                      ? "border-amber-300 bg-amber-50 text-amber-900"
+                                      : "border-sky-200 bg-sky-50/70 text-sky-900"
+                                  }`}
+                                >
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                                    <span className="font-semibold">
+                                      Agendada {formatDateTime(sm.scheduled_for)}
+                                    </span>
+                                    <ArrowRight className="h-3 w-3" />
+                                    <strong>{sm.to_location_name}</strong>
+                                    {sm.quantity !== alloc.quantity && (
+                                      <span>({sm.quantity} un.)</span>
+                                    )}
+                                  </div>
+                                  {permissions.canAllocate && (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleExecuteScheduledMove(sm)
+                                        }
+                                        className="rounded bg-sky-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-sky-700"
+                                      >
+                                        Executar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleCancelScheduledMove(sm)
+                                        }
+                                        className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-white/80"
+                                      >
+                                        Cancelar
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+
                           <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-200/70 pt-2.5">
                             {permissions.canAllocate && (
                               <>
@@ -566,6 +684,15 @@ export default function EventDetailPage() {
                                 >
                                   <MoveRight className="h-3 w-3" />
                                   Mover Local
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={event.locations.length < 2}
+                                  onClick={() => setScheduleTarget(alloc)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-40"
+                                >
+                                  <CalendarClock className="h-3 w-3" />
+                                  Agendar
                                 </button>
                                 <button
                                   type="button"
@@ -695,6 +822,147 @@ export default function EventDetailPage() {
                 </table>
               </div>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2.5: Movimentações Agendadas */}
+      {activeTab === "scheduled" && (
+        <div className="space-y-6">
+          <section className="space-y-3">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <CalendarClock className="h-4 w-4 text-sky-600" />
+              Movimentações Agendadas Pendentes ({pendingScheduledMoves.length})
+            </h2>
+
+            {pendingScheduledMoves.length === 0 ? (
+              <EmptyState
+                icon={<CalendarClock className="h-6 w-6" />}
+                title="Nenhuma movimentação agendada"
+                description='Na aba "Alocados por Local", clique em "Agendar" em qualquer equipamento para programar a troca de setor com data e hora.'
+              />
+            ) : (
+              <div className="space-y-3">
+                {pendingScheduledMoves.map((sm) => {
+                  const isDue =
+                    new Date(sm.scheduled_for).getTime() <= Date.now();
+                  return (
+                    <div
+                      key={sm.id}
+                      className={`flex flex-col gap-3 rounded-2xl border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between ${
+                        isDue
+                          ? "border-amber-300 ring-1 ring-amber-200"
+                          : "border-slate-200"
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={isDue ? "amber" : "sky"}>
+                            <Clock className="h-3 w-3" />
+                            {formatDateTime(sm.scheduled_for)}
+                            {isDue ? " • Horário atingido" : ""}
+                          </Badge>
+                          <span className="font-mono text-xs font-semibold text-indigo-700">
+                            {sm.equipment_code}
+                          </span>
+                          <span className="text-sm font-semibold text-slate-900">
+                            {sm.equipment_name}
+                          </span>
+                          <Badge variant="slate">{sm.quantity} un.</Badge>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+                          <span>{sm.from_location_name}</span>
+                          <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                          <strong className="text-slate-900">
+                            {sm.to_location_name}
+                          </strong>
+                          <span className="text-slate-400">•</span>
+                          <span>Agendado por {sm.scheduled_by}</span>
+                        </div>
+                        {sm.notes && (
+                          <p className="text-xs text-slate-500">{sm.notes}</p>
+                        )}
+                      </div>
+
+                      {permissions.canAllocate && (
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleExecuteScheduledMove(sm)}
+                            className="btn-primary py-1.5 text-xs"
+                          >
+                            <PlayCircle className="h-3.5 w-3.5" />
+                            Executar Agora
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCancelScheduledMove(sm)}
+                            className="btn-secondary py-1.5 text-xs text-rose-600 hover:bg-rose-50"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            Cancelar
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {pastScheduledMoves.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-sm font-semibold text-slate-900">
+                Agendamentos Concluídos / Cancelados (
+                {pastScheduledMoves.length})
+              </h2>
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                    <thead className="bg-slate-50 font-semibold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Horário Previsto</th>
+                        <th className="px-4 py-3">Equipamento</th>
+                        <th className="px-4 py-3">Trajeto</th>
+                        <th className="px-4 py-3">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pastScheduledMoves.map((sm) => (
+                        <tr key={sm.id}>
+                          <td className="whitespace-nowrap px-4 py-3 font-mono text-slate-500">
+                            {formatDateTime(sm.scheduled_for)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="font-mono font-semibold text-indigo-700">
+                              {sm.equipment_code}
+                            </span>{" "}
+                            <span className="font-medium text-slate-900">
+                              {sm.equipment_name} ({sm.quantity} un.)
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-600">
+                            {sm.from_location_name} → {sm.to_location_name}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge
+                              variant={
+                                sm.status === "executed" ? "emerald" : "slate"
+                              }
+                            >
+                              {sm.status === "executed"
+                                ? `Executada (${sm.executed_by ?? "—"})`
+                                : "Cancelada"}
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
           )}
         </div>
       )}
@@ -905,6 +1173,12 @@ export default function EventDetailPage() {
             allocation={moveTarget}
             locations={event.locations}
             onClose={() => setMoveTarget(null)}
+            onCompleted={load}
+          />
+          <ScheduleMoveModal
+            allocation={scheduleTarget}
+            locations={event.locations}
+            onClose={() => setScheduleTarget(null)}
             onCompleted={load}
           />
           <TransferEventModal
