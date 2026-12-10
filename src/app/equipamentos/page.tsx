@@ -1,0 +1,351 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Boxes,
+  Eye,
+  MapPin,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
+import { EquipmentDetailDrawer } from "@/components/equipments/EquipmentDetailDrawer";
+import { EquipmentFormModal } from "@/components/equipments/EquipmentFormModal";
+import { Badge } from "@/components/ui/Badge";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { EQUIPMENT_STATUS_LABELS } from "@/lib/format";
+import { apiFetch } from "@/lib/http";
+import {
+  EQUIPMENT_CATEGORIES,
+  type EquipmentStatus,
+  type EquipmentWithAvailability,
+  type TrackingType,
+} from "@/types/domain";
+
+function statusVariant(status: EquipmentStatus) {
+  if (status === "available") return "emerald" as const;
+  if (status === "maintenance") return "amber" as const;
+  return "rose" as const;
+}
+
+export default function EquipmentsPage() {
+  const [equipments, setEquipments] = useState<EquipmentWithAvailability[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | TrackingType>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | EquipmentStatus>(
+    "all"
+  );
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<EquipmentWithAvailability | null>(null);
+  const [drawerEquipmentId, setDrawerEquipmentId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setError(null);
+      const res = await apiFetch<{ equipments: EquipmentWithAvailability[] }>(
+        "/api/equipments"
+      );
+      setEquipments(res.equipments);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Erro ao carregar equipamentos."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return equipments.filter((eq) => {
+      if (categoryFilter !== "all" && eq.category !== categoryFilter) {
+        return false;
+      }
+      if (typeFilter !== "all" && eq.tracking_type !== typeFilter) return false;
+      if (statusFilter !== "all" && eq.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        eq.code.toLowerCase().includes(q) ||
+        eq.name.toLowerCase().includes(q) ||
+        (eq.serial_number ?? "").toLowerCase().includes(q) ||
+        (eq.brand ?? "").toLowerCase().includes(q) ||
+        (eq.model ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [equipments, search, categoryFilter, typeFilter, statusFilter]);
+
+  async function handleDelete(eq: EquipmentWithAvailability) {
+    if (
+      !window.confirm(
+        `Excluir o equipamento "${eq.code} - ${eq.name}"? Esta ação não pode ser desfeita.`
+      )
+    ) {
+      return;
+    }
+    try {
+      setError(null);
+      await apiFetch(`/api/equipments/${eq.id}`, { method: "DELETE" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao excluir equipamento.");
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Equipamentos
+          </h1>
+          <p className="mt-0.5 text-sm text-slate-500">
+            Inventário híbrido com itens patrimoniados únicos e controle por
+            lote/quantidade.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setEditing(null);
+            setModalOpen(true);
+          }}
+          className="btn-primary"
+        >
+          <Plus className="h-4 w-4" />
+          Novo Equipamento
+        </button>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {/* Filters */}
+      <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:grid-cols-2 lg:grid-cols-5">
+        <div className="relative sm:col-span-2">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Buscar por código, nome, série ou marca..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="input-field pl-9"
+          />
+        </div>
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          className="input-field"
+        >
+          <option value="all">Todas as categorias</option>
+          {EQUIPMENT_CATEGORIES.map((cat) => (
+            <option key={cat} value={cat}>
+              {cat}
+            </option>
+          ))}
+        </select>
+        <select
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value as "all" | TrackingType)}
+          className="input-field"
+        >
+          <option value="all">Todos os tipos</option>
+          <option value="unique">Único (Patrimônio)</option>
+          <option value="bulk">Lote (Quantidade)</option>
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) =>
+            setStatusFilter(e.target.value as "all" | EquipmentStatus)
+          }
+          className="input-field"
+        >
+          <option value="all">Todos os status</option>
+          <option value="available">Operacional</option>
+          <option value="maintenance">Manutenção</option>
+          <option value="retired">Baixado</option>
+        </select>
+      </div>
+
+      {/* Content */}
+      {loading ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          Carregando inventário...
+        </div>
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          icon={<Boxes className="h-6 w-6" />}
+          title="Nenhum equipamento encontrado"
+          description="Cadastre seu primeiro equipamento ou ajuste os filtros de busca."
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(null);
+                setModalOpen(true);
+              }}
+              className="btn-primary"
+            >
+              <Plus className="h-4 w-4" />
+              Cadastrar Equipamento
+            </button>
+          }
+        />
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Equipamento</th>
+                  <th className="px-4 py-3">Tipo / Estoque</th>
+                  <th className="px-4 py-3">Localização Atual</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((eq) => (
+                  <tr
+                    key={eq.id}
+                    className="transition hover:bg-slate-50/70"
+                  >
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-indigo-50 px-2 py-0.5 font-mono text-xs font-semibold text-indigo-700">
+                          {eq.code}
+                        </span>
+                        <span className="text-xs text-slate-500">
+                          {eq.category}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDrawerEquipmentId(eq.id)}
+                        className="mt-1 text-left font-semibold text-slate-900 hover:text-indigo-600"
+                      >
+                        {eq.name}
+                      </button>
+                      {(eq.serial_number || eq.brand) && (
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {eq.serial_number ? `S/N: ${eq.serial_number}` : ""}
+                          {eq.serial_number && eq.brand ? " • " : ""}
+                          {[eq.brand, eq.model].filter(Boolean).join(" ")}
+                        </p>
+                      )}
+                    </td>
+
+                    <td className="px-4 py-3.5">
+                      <Badge
+                        variant={eq.tracking_type === "unique" ? "slate" : "sky"}
+                      >
+                        {eq.tracking_type === "unique" ? "Único" : "Lote"}
+                      </Badge>
+                      <p className="mt-1.5 text-xs text-slate-700">
+                        <strong className="text-emerald-700">
+                          {eq.available_quantity}
+                        </strong>{" "}
+                        disp. / <strong>{eq.total_quantity}</strong> total
+                      </p>
+                    </td>
+
+                    <td className="px-4 py-3.5">
+                      {eq.active_positions.length === 0 ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                          <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                          {eq.base_location}
+                        </span>
+                      ) : (
+                        <div className="space-y-1">
+                          {eq.active_positions.map((pos) => (
+                            <Link
+                              key={pos.allocation_id}
+                              href={`/eventos/${pos.event_id}`}
+                              className="flex items-center gap-1.5 text-xs text-indigo-700 hover:underline"
+                            >
+                              <MapPin className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                <strong>{pos.event_name}</strong> •{" "}
+                                {pos.location_name}
+                                {eq.tracking_type === "bulk"
+                                  ? ` (${pos.quantity} un.)`
+                                  : ""}
+                              </span>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="px-4 py-3.5">
+                      <Badge variant={statusVariant(eq.status)}>
+                        {EQUIPMENT_STATUS_LABELS[eq.status]}
+                      </Badge>
+                    </td>
+
+                    <td className="px-4 py-3.5">
+                      <div className="flex justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setDrawerEquipmentId(eq.id)}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-indigo-50 hover:text-indigo-700"
+                          title="Rastreamento e histórico"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditing(eq);
+                            setModalOpen(true);
+                          }}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                          title="Editar"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(eq)}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                          title="Excluir"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <EquipmentFormModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        equipment={editing}
+        onSaved={load}
+      />
+
+      <EquipmentDetailDrawer
+        equipmentId={drawerEquipmentId}
+        onClose={() => setDrawerEquipmentId(null)}
+      />
+    </div>
+  );
+}
