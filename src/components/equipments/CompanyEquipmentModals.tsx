@@ -327,17 +327,17 @@ export function LoanEquipmentModal({
 
   const modalTitle =
     lockedBorrowerType === "company"
-      ? "Emprestar Equipamento para Empresa"
+      ? "Nova Cessão (Empresa)"
       : lockedBorrowerType === "user"
-        ? "Emprestar Equipamento para Usuário"
-        : "Emprestar Equipamento";
+        ? "Novo Empréstimo (Usuário)"
+        : "Empréstimo ou Cessão";
 
   const modalDescription =
     lockedBorrowerType === "company"
       ? "A propriedade permanece na sua empresa; a empresa destinatária poderá alocar o equipamento até a devolução."
       : lockedBorrowerType === "user"
         ? "Registre o empréstimo para um usuário cadastrado da empresa ou pessoa externa, acompanhando a devolução."
-        : "Empreste equipamentos temporariamente para um usuário ou para outra empresa, mantendo a rastreabilidade até a devolução.";
+        : "Registre um empréstimo para usuário ou uma cessão temporária para outra empresa.";
 
   return (
     <Modal
@@ -365,7 +365,7 @@ export function LoanEquipmentModal({
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              Para Usuário
+              Empréstimo (Usuário)
             </button>
             <button
               type="button"
@@ -376,7 +376,7 @@ export function LoanEquipmentModal({
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              Para Empresa
+              Cessão (Empresa)
             </button>
           </div>
         )}
@@ -564,7 +564,11 @@ export function LoanEquipmentModal({
             className="btn-primary"
             disabled={!canSubmit}
           >
-            {submitting ? "Registrando..." : "Confirmar Empréstimo"}
+            {submitting
+              ? "Registrando..."
+              : borrowerType === "company"
+                ? "Confirmar Cessão"
+                : "Confirmar Empréstimo"}
           </button>
         </div>
       </form>

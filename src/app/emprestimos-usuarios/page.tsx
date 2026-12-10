@@ -88,7 +88,7 @@ export default function UserLoansPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Empréstimos para Usuários
+            Empréstimo
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
             Controle os equipamentos emprestados diretamente a colaboradores da
@@ -101,7 +101,7 @@ export default function UserLoansPage() {
           className="btn-primary"
         >
           <Plus className="h-4 w-4" />
-          Emprestar para Usuário
+          Novo Empréstimo
         </button>
       </div>
 

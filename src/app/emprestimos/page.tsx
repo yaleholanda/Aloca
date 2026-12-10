@@ -51,7 +51,7 @@ export default function CompanyLoansPage() {
       <EmptyState
         icon={<ShieldAlert className="h-6 w-6 text-rose-500" />}
         title="Acesso restrito"
-        description="Apenas Administradores e Supervisores podem gerenciar empréstimos entre empresas."
+        description="Apenas Administradores e Supervisores podem gerenciar cessões entre empresas."
       />
     );
   }
@@ -59,7 +59,7 @@ export default function CompanyLoansPage() {
   async function handleReturnLoan(loan: EnrichedEquipmentLoan) {
     if (
       !window.confirm(
-        `Confirmar a devolução do empréstimo de "${loan.equipment_code} - ${loan.equipment_name}" (${loan.quantity} un.)?`
+        `Confirmar a devolução da cessão de "${loan.equipment_code} - ${loan.equipment_name}" (${loan.quantity} un.)?`
       )
     ) {
       return;
@@ -68,12 +68,12 @@ export default function CompanyLoansPage() {
       setError(null);
       await apiFetch(`/api/loans/${loan.id}/return`, {
         method: "POST",
-        body: JSON.stringify({ notes: "Devolução registrada pelo painel" }),
+        body: JSON.stringify({ notes: "Devolução de cessão registrada pelo painel" }),
       });
       await load();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Erro ao devolver empréstimo."
+        err instanceof Error ? err.message : "Erro ao devolver cessão."
       );
     }
   }
@@ -86,11 +86,11 @@ export default function CompanyLoansPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Empréstimos entre Empresas
+            Cessão
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Empreste equipamentos temporariamente para empresas parceiras ou
-            acompanhe equipamentos recebidos em empréstimo.
+            Ceda equipamentos temporariamente para empresas parceiras ou
+            acompanhe equipamentos recebidos em cessão.
           </p>
         </div>
         <button
@@ -99,7 +99,7 @@ export default function CompanyLoansPage() {
           className="btn-primary"
         >
           <Plus className="h-4 w-4" />
-          Emprestar para Empresa
+          Nova Cessão
         </button>
       </div>
 
@@ -111,13 +111,13 @@ export default function CompanyLoansPage() {
 
       {loading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-          Carregando empréstimos entre empresas...
+          Carregando cessões...
         </div>
       ) : loans.length === 0 ? (
         <EmptyState
           icon={<Handshake className="h-6 w-6" />}
-          title="Nenhum empréstimo entre empresas registrado"
-          description="Você pode emprestar equipamentos do seu estoque para outras empresas cadastradas mantendo a propriedade original."
+          title="Nenhuma cessão registrada"
+          description="Você pode ceder equipamentos do seu estoque para outras empresas cadastradas mantendo a propriedade original."
           action={
             <button
               type="button"
@@ -125,7 +125,7 @@ export default function CompanyLoansPage() {
               className="btn-primary"
             >
               <Plus className="h-4 w-4" />
-              Emprestar para Empresa
+              Nova Cessão
             </button>
           }
         />
@@ -133,11 +133,11 @@ export default function CompanyLoansPage() {
         <div className="space-y-6">
           <section className="space-y-3">
             <h2 className="text-sm font-semibold text-slate-900">
-              Empréstimos Ativos ({activeLoans.length})
+              Cessões Ativas ({activeLoans.length})
             </h2>
             {activeLoans.length === 0 ? (
               <p className="rounded-xl border border-dashed border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
-                Nenhum empréstimo entre empresas em aberto no momento.
+                Nenhuma cessão em aberto no momento.
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -156,11 +156,11 @@ export default function CompanyLoansPage() {
                           >
                             {loan.direction === "incoming" ? (
                               <>
-                                <ArrowDownLeft className="h-3 w-3" /> Recebido
+                                <ArrowDownLeft className="h-3 w-3" /> Recebida
                               </>
                             ) : (
                               <>
-                                <ArrowUpRight className="h-3 w-3" /> Enviado
+                                <ArrowUpRight className="h-3 w-3" /> Cedida
                               </>
                             )}
                           </Badge>
@@ -179,7 +179,7 @@ export default function CompanyLoansPage() {
                       <p>
                         {loan.direction === "outgoing" ? (
                           <>
-                            Emprestado para:{" "}
+                            Cedido para:{" "}
                             <strong className="text-slate-900">
                               {loan.borrower_display_name}
                             </strong>
@@ -224,7 +224,7 @@ export default function CompanyLoansPage() {
           {historyLoans.length > 0 && (
             <section className="space-y-3">
               <h2 className="text-sm font-semibold text-slate-900">
-                Empréstimos Devolvidos ({historyLoans.length})
+                Cessões Devolvidas ({historyLoans.length})
               </h2>
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
                 <div className="overflow-x-auto">
@@ -250,7 +250,7 @@ export default function CompanyLoansPage() {
                           </td>
                           <td className="px-4 py-3 text-slate-600">
                             {l.direction === "outgoing"
-                              ? `Enviado para ${l.borrower_display_name}`
+                              ? `Cedido para ${l.borrower_display_name}`
                               : `Recebido de ${l.owner_company_name}`}
                           </td>
                           <td className="px-4 py-3 font-semibold">

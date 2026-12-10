@@ -194,7 +194,7 @@ export default function DashboardPage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">
-              Emprestados
+              Cessão / Empréstimo
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
               <Handshake className="h-4 w-4" />

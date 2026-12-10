@@ -384,8 +384,9 @@ export default function EquipmentsPage() {
                               >
                                 <Handshake className="h-3.5 w-3.5 shrink-0" />
                                 <span>
-                                  Emprestado p/{" "}
-                                  {l.borrower_type === "user" ? "usuário " : ""}
+                                  {l.borrower_type === "company"
+                                    ? "Cedido p/ "
+                                    : "Emprestado p/ "}
                                   <strong>{l.borrower_name}</strong> (
                                   {l.quantity} un.)
                                 </span>
@@ -435,7 +436,7 @@ export default function EquipmentsPage() {
                               type="button"
                               onClick={() => setLoanTarget(eq)}
                               className="rounded-lg p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-700"
-                              title="Emprestar para usuário ou empresa"
+                              title="Empréstimo ou Cessão"
                             >
                               <Handshake className="h-4 w-4" />
                             </button>
