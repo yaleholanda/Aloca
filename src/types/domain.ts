@@ -64,13 +64,42 @@ export interface StockLocation {
   updated_at: string;
 }
 
+export interface StockLocationAllocationRef {
+  allocation_id: string;
+  equipment_id: string;
+  equipment_code: string;
+  equipment_name: string;
+  event_id: string;
+  event_name: string;
+  location_name: string;
+  quantity: number;
+  status: "reserved" | "allocated";
+}
+
+export interface StockLocationLoanRef {
+  loan_id: string;
+  equipment_id: string;
+  equipment_code: string;
+  equipment_name: string;
+  borrower_type: LoanBorrowerType;
+  borrower_name: string;
+  borrower_email: string | null;
+  quantity: number;
+  expected_return_date: string | null;
+  created_at: string;
+}
+
 export interface StockLocationWithStats extends StockLocation {
   equipment_records_count: number;
   total_units: number;
-  in_stock_units: number;
   in_events_units: number;
   reserved_units: number;
-  loaned_out_units: number;
+  loaned_users_units: number;
+  ceded_companies_units: number;
+  reserved_details: StockLocationAllocationRef[];
+  in_events_details: StockLocationAllocationRef[];
+  loaned_users_details: StockLocationLoanRef[];
+  ceded_companies_details: StockLocationLoanRef[];
 }
 
 export interface Equipment {

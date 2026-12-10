@@ -22,6 +22,8 @@ import type {
   MemberStatus,
   ReturnCondition,
   StockLocation,
+  StockLocationAllocationRef,
+  StockLocationLoanRef,
   StockLocationWithStats,
   TrackingType,
   UserRole,
@@ -200,7 +202,15 @@ export class AlocaService {
   // Stock Locations (Admin only for CRUD)
   // ---------------------------------------------------------------------------
   async listStockLocations(): Promise<StockLocationWithStats[]> {
-    const [locations, equipments, activeAllocs, activeLoans] = await Promise.all([
+    const [
+      locations,
+      equipments,
+      activeAllocs,
+      activeLoans,
+      events,
+      eventLocations,
+      companies,
+    ] = await Promise.all([
       this.repo.listStockLocations(this.actor.companyId),
       this.repo.listEquipments(this.actor.companyId),
       this.repo.listAllocations({
@@ -211,11 +221,18 @@ export class AlocaService {
         companyId: this.actor.companyId,
         status: "active",
       }),
+      this.repo.listEvents(this.actor.companyId),
+      this.repo.listLocations(this.actor.companyId),
+      this.repo.listCompanies(),
     ]);
 
     const ownActiveEquipments = equipments.filter(
       (e) => e.company_id === this.actor.companyId && e.status !== "retired"
     );
+    const eqMap = new Map(ownActiveEquipments.map((e) => [e.id, e]));
+    const eventMap = new Map(events.map((e) => [e.id, e]));
+    const eventLocMap = new Map(eventLocations.map((l) => [l.id, l]));
+    const companyMap = new Map(companies.map((c) => [c.id, c]));
 
     return locations.map((loc) => {
       const locNameLower = loc.name.trim().toLowerCase();
@@ -231,33 +248,88 @@ export class AlocaService {
         (sum, e) => sum + e.total_quantity,
         0
       );
-      const inEventsUnits = activeAllocs
-        .filter((a) => a.status === "allocated" && eqIds.has(a.equipment_id))
-        .reduce((sum, a) => sum + a.quantity, 0);
-      const reservedUnits = activeAllocs
-        .filter((a) => a.status === "reserved" && eqIds.has(a.equipment_id))
-        .reduce((sum, a) => sum + a.quantity, 0);
-      const loanedOutUnits = activeLoans
-        .filter(
-          (l) =>
-            l.owner_company_id === this.actor.companyId &&
-            eqIds.has(l.equipment_id)
-        )
-        .reduce((sum, l) => sum + l.quantity, 0);
 
-      const inStockUnits = Math.max(
-        0,
-        totalUnits - inEventsUnits - loanedOutUnits
+      const toAllocRef = (
+        a: (typeof activeAllocs)[number]
+      ): StockLocationAllocationRef => {
+        const eq = eqMap.get(a.equipment_id);
+        return {
+          allocation_id: a.id,
+          equipment_id: a.equipment_id,
+          equipment_code: eq?.code ?? "—",
+          equipment_name: eq?.name ?? "Equipamento",
+          event_id: a.event_id,
+          event_name: eventMap.get(a.event_id)?.name ?? "Evento",
+          location_name: eventLocMap.get(a.current_location_id)?.name ?? "Local",
+          quantity: a.quantity,
+          status: a.status as "reserved" | "allocated",
+        };
+      };
+
+      const reservedDetails = activeAllocs
+        .filter((a) => a.status === "reserved" && eqIds.has(a.equipment_id))
+        .map(toAllocRef);
+
+      const inEventsDetails = activeAllocs
+        .filter((a) => a.status === "allocated" && eqIds.has(a.equipment_id))
+        .map(toAllocRef);
+
+      const ownOutgoingLoans = activeLoans.filter(
+        (l) =>
+          l.owner_company_id === this.actor.companyId &&
+          eqIds.has(l.equipment_id)
       );
+
+      const toLoanRef = (
+        l: (typeof activeLoans)[number]
+      ): StockLocationLoanRef => {
+        const eq = eqMap.get(l.equipment_id);
+        const borrowerName =
+          l.borrower_type === "user"
+            ? l.borrower_user_name || "Usuário"
+            : (l.borrower_company_id
+                ? companyMap.get(l.borrower_company_id)?.name
+                : null) ?? "Empresa";
+        return {
+          loan_id: l.id,
+          equipment_id: l.equipment_id,
+          equipment_code: eq?.code ?? "—",
+          equipment_name: eq?.name ?? "Equipamento",
+          borrower_type: l.borrower_type,
+          borrower_name: borrowerName,
+          borrower_email: l.borrower_user_email ?? null,
+          quantity: l.quantity,
+          expected_return_date: l.expected_return_date,
+          created_at: l.created_at,
+        };
+      };
+
+      const loanedUsersDetails = ownOutgoingLoans
+        .filter((l) => l.borrower_type === "user")
+        .map(toLoanRef);
+
+      const cededCompaniesDetails = ownOutgoingLoans
+        .filter((l) => l.borrower_type === "company")
+        .map(toLoanRef);
 
       return {
         ...loc,
         equipment_records_count: locEquipments.length,
         total_units: totalUnits,
-        in_stock_units: inStockUnits,
-        in_events_units: inEventsUnits,
-        reserved_units: reservedUnits,
-        loaned_out_units: loanedOutUnits,
+        in_events_units: inEventsDetails.reduce((s, x) => s + x.quantity, 0),
+        reserved_units: reservedDetails.reduce((s, x) => s + x.quantity, 0),
+        loaned_users_units: loanedUsersDetails.reduce(
+          (s, x) => s + x.quantity,
+          0
+        ),
+        ceded_companies_units: cededCompaniesDetails.reduce(
+          (s, x) => s + x.quantity,
+          0
+        ),
+        reserved_details: reservedDetails,
+        in_events_details: inEventsDetails,
+        loaned_users_details: loanedUsersDetails,
+        ceded_companies_details: cededCompaniesDetails,
       };
     });
   }

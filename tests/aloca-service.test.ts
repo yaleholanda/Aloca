@@ -351,8 +351,8 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     expect(eq.loaned_out_quantity).toBe(0);
   });
 
-  it("calcula corretamente dispositivos no local de estoque e usados em eventos", async () => {
-    const { adminA, supervisorA } = await setupMultiCompanyFixture();
+  it("calcula corretamente quantidades e detalhes em eventos, reservados, emprestados e cedidos por local de estoque", async () => {
+    const { compB, adminA, supervisorA } = await setupMultiCompanyFixture();
 
     const galpao = await adminA.createStockLocation({
       name: "Galpão Áudio",
@@ -377,7 +377,7 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
       status: "active",
     });
 
-    // 4 alocadas em evento, 2 reservadas (ainda no local) e 1 emprestada para usuário
+    // 4 alocadas em evento, 2 reservadas, 1 emprestada para usuário e 2 cedidas para empresa
     await supervisorA.allocateEquipment({
       equipment_id: caixas.id,
       event_id: ev.id,
@@ -401,12 +401,23 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
       quantity: 1,
     });
 
+    await supervisorA.createLoan({
+      equipment_id: caixas.id,
+      borrower_type: "company",
+      borrower_company_id: compB.id,
+      quantity: 2,
+    });
+
     const stocks = await adminA.listStockLocations();
     const stats = stocks.find((s) => s.id === galpao.id)!;
     expect(stats.total_units).toBe(10);
     expect(stats.in_events_units).toBe(4);
     expect(stats.reserved_units).toBe(2);
-    expect(stats.loaned_out_units).toBe(1);
-    expect(stats.in_stock_units).toBe(5);
+    expect(stats.loaned_users_units).toBe(1);
+    expect(stats.ceded_companies_units).toBe(2);
+    expect(stats.in_events_details[0].event_name).toBe("Feira Tech");
+    expect(stats.reserved_details[0].event_name).toBe("Feira Tech");
+    expect(stats.loaned_users_details[0].borrower_name).toBe("Técnico Externo");
+    expect(stats.ceded_companies_details[0].borrower_name).toBe("Empresa Beta");
   });
 });
