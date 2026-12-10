@@ -22,6 +22,7 @@ import type {
   MemberStatus,
   ReturnCondition,
   StockLocation,
+  StockLocationWithStats,
   TrackingType,
   UserRole,
 } from "@/types/domain";
@@ -198,8 +199,67 @@ export class AlocaService {
   // ---------------------------------------------------------------------------
   // Stock Locations (Admin only for CRUD)
   // ---------------------------------------------------------------------------
-  async listStockLocations(): Promise<StockLocation[]> {
-    return this.repo.listStockLocations(this.actor.companyId);
+  async listStockLocations(): Promise<StockLocationWithStats[]> {
+    const [locations, equipments, activeAllocs, activeLoans] = await Promise.all([
+      this.repo.listStockLocations(this.actor.companyId),
+      this.repo.listEquipments(this.actor.companyId),
+      this.repo.listAllocations({
+        companyId: this.actor.companyId,
+        statuses: ["reserved", "allocated"],
+      }),
+      this.repo.listLoans({
+        companyId: this.actor.companyId,
+        status: "active",
+      }),
+    ]);
+
+    const ownActiveEquipments = equipments.filter(
+      (e) => e.company_id === this.actor.companyId && e.status !== "retired"
+    );
+
+    return locations.map((loc) => {
+      const locNameLower = loc.name.trim().toLowerCase();
+      const locEquipments = ownActiveEquipments.filter(
+        (e) =>
+          e.stock_location_id === loc.id ||
+          (!e.stock_location_id &&
+            e.base_location.trim().toLowerCase() === locNameLower)
+      );
+      const eqIds = new Set(locEquipments.map((e) => e.id));
+
+      const totalUnits = locEquipments.reduce(
+        (sum, e) => sum + e.total_quantity,
+        0
+      );
+      const inEventsUnits = activeAllocs
+        .filter((a) => a.status === "allocated" && eqIds.has(a.equipment_id))
+        .reduce((sum, a) => sum + a.quantity, 0);
+      const reservedUnits = activeAllocs
+        .filter((a) => a.status === "reserved" && eqIds.has(a.equipment_id))
+        .reduce((sum, a) => sum + a.quantity, 0);
+      const loanedOutUnits = activeLoans
+        .filter(
+          (l) =>
+            l.owner_company_id === this.actor.companyId &&
+            eqIds.has(l.equipment_id)
+        )
+        .reduce((sum, l) => sum + l.quantity, 0);
+
+      const inStockUnits = Math.max(
+        0,
+        totalUnits - inEventsUnits - loanedOutUnits
+      );
+
+      return {
+        ...loc,
+        equipment_records_count: locEquipments.length,
+        total_units: totalUnits,
+        in_stock_units: inStockUnits,
+        in_events_units: inEventsUnits,
+        reserved_units: reservedUnits,
+        loaned_out_units: loanedOutUnits,
+      };
+    });
   }
 
   async createStockLocation(input: {

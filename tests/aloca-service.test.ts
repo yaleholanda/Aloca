@@ -350,4 +350,63 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     expect(eq.available_quantity).toBe(4);
     expect(eq.loaned_out_quantity).toBe(0);
   });
+
+  it("calcula corretamente dispositivos no local de estoque e usados em eventos", async () => {
+    const { adminA, supervisorA } = await setupMultiCompanyFixture();
+
+    const galpao = await adminA.createStockLocation({
+      name: "Galpão Áudio",
+      address: "Rua Central, 100",
+    });
+
+    const caixas = await adminA.createEquipment({
+      code: "CX-01",
+      name: "Caixa Ativa 15",
+      category: "Áudio",
+      tracking_type: "bulk",
+      total_quantity: 10,
+      status: "available",
+      stock_location_id: galpao.id,
+    });
+
+    const ev = await supervisorA.createEvent({
+      name: "Feira Tech",
+      venue_name: "Pavilhão",
+      start_date: "2026-12-10T08:00:00Z",
+      end_date: "2026-12-11T20:00:00Z",
+      status: "active",
+    });
+
+    // 4 alocadas em evento, 2 reservadas (ainda no local) e 1 emprestada para usuário
+    await supervisorA.allocateEquipment({
+      equipment_id: caixas.id,
+      event_id: ev.id,
+      location_id: ev.locations[0].id,
+      quantity: 4,
+      mode: "allocate",
+    });
+
+    await supervisorA.allocateEquipment({
+      equipment_id: caixas.id,
+      event_id: ev.id,
+      location_id: ev.locations[0].id,
+      quantity: 2,
+      mode: "reserve",
+    });
+
+    await supervisorA.createLoan({
+      equipment_id: caixas.id,
+      borrower_type: "user",
+      borrower_user_name: "Técnico Externo",
+      quantity: 1,
+    });
+
+    const stocks = await adminA.listStockLocations();
+    const stats = stocks.find((s) => s.id === galpao.id)!;
+    expect(stats.total_units).toBe(10);
+    expect(stats.in_events_units).toBe(4);
+    expect(stats.reserved_units).toBe(2);
+    expect(stats.loaned_out_units).toBe(1);
+    expect(stats.in_stock_units).toBe(5);
+  });
 });

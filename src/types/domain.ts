@@ -64,6 +64,15 @@ export interface StockLocation {
   updated_at: string;
 }
 
+export interface StockLocationWithStats extends StockLocation {
+  equipment_records_count: number;
+  total_units: number;
+  in_stock_units: number;
+  in_events_units: number;
+  reserved_units: number;
+  loaned_out_units: number;
+}
+
 export interface Equipment {
   id: string;
   company_id: string;
