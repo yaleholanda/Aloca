@@ -203,7 +203,9 @@ export default function EventPrintPage() {
             </div>
             <div className="text-right text-[11px] text-slate-600">
               <span className="inline-block rounded-md border border-slate-300 bg-slate-100 px-2 py-0.5 font-semibold text-slate-900">
-                {EVENT_STATUS_LABELS[event.status]}
+                {event.awaiting_return
+                  ? `${EVENT_STATUS_LABELS[event.status]} • Aguardando recolha`
+                  : EVENT_STATUS_LABELS[event.status]}
               </span>
               <p className="mt-1.5">Emitido em: {emittedAt}</p>
               {session?.user.fullName && <p>Por: {session.user.fullName}</p>}

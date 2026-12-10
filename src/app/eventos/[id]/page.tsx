@@ -352,6 +352,12 @@ export default function EventDetailPage() {
               <Badge variant={eventBadgeVariant(event.status)}>
                 {EVENT_STATUS_LABELS[event.status]}
               </Badge>
+              {event.awaiting_return && (
+                <Badge variant="amber">
+                  <ClipboardCheck className="h-3 w-3" />
+                  Aguardando recolha ({event.pending_return_units_count} un.)
+                </Badge>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
               <span className="inline-flex items-center gap-1.5">
@@ -452,6 +458,40 @@ export default function EventDetailPage() {
           </div>
         </div>
       </div>
+
+      {event.awaiting_return && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-amber-50/90 px-5 py-4 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <ClipboardCheck className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+            <div>
+              <p className="font-semibold">
+                Evento concluído — aguardando recolha dos equipamentos
+              </p>
+              <p className="mt-0.5 text-xs text-amber-900">
+                Ainda restam{" "}
+                <strong>{event.pending_return_units_count} unidade(s)</strong>{" "}
+                pendente(s) neste evento (
+                {allocatedUnits > 0 ? `${allocatedUnits} alocada(s)` : ""}
+                {allocatedUnits > 0 && reservedUnits > 0 ? " e " : ""}
+                {reservedUnits > 0 ? `${reservedUnits} reservada(s)` : ""}).
+                Realize a conferência pós-evento para encerrar a pendência.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setActiveTab(allocatedUnits > 0 ? "checkin" : "reserved")
+            }
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-amber-700"
+          >
+            <ClipboardCheck className="h-4 w-4" />
+            {allocatedUnits > 0
+              ? "Conferir e Recolher"
+              : "Ver Reservas Pendentes"}
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">

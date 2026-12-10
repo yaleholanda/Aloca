@@ -294,6 +294,8 @@ export interface EventSummary extends EventRecord {
   reserved_units_count: number;
   allocated_items_count: number;
   allocated_units_count: number;
+  pending_return_units_count: number;
+  awaiting_return: boolean;
 }
 
 export interface ScheduledMove {
@@ -329,6 +331,8 @@ export interface EventDetail extends EventRecord {
   returned_allocations: EnrichedAllocation[];
   scheduled_moves: EnrichedScheduledMove[];
   movements: EnrichedMovementLog[];
+  pending_return_units_count: number;
+  awaiting_return: boolean;
 }
 
 export interface DashboardData {
@@ -346,6 +350,7 @@ export interface DashboardData {
     maintenance_records: number;
     active_events: number;
     planned_events: number;
+    awaiting_return_events: number;
     total_movements: number;
   };
   active_and_upcoming_events: EventSummary[];

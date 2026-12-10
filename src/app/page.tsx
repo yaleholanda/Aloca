@@ -273,7 +273,7 @@ export default function DashboardPage() {
             <div className="flex items-center gap-2">
               <CalendarRange className="h-4 w-4 text-indigo-600" />
               <h2 className="text-sm font-semibold text-slate-900">
-                Eventos Ativos e Próximos
+                Eventos Ativos, Próximos e em Recolha
               </h2>
             </div>
             <Link
@@ -298,7 +298,11 @@ export default function DashboardPage() {
                   href={`/eventos/${ev.id}`}
                   onMouseEnter={() => prefetchUrl(`/api/events/${ev.id}`)}
                   onFocus={() => prefetchUrl(`/api/events/${ev.id}`)}
-                  className="block rounded-xl border border-slate-200 p-4 transition hover:border-indigo-300 hover:bg-indigo-50/30"
+                  className={`block rounded-xl border p-4 transition ${
+                    ev.awaiting_return
+                      ? "border-amber-300 bg-amber-50/40 hover:border-amber-400 hover:bg-amber-50/70"
+                      : "border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/30"
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -310,9 +314,15 @@ export default function DashboardPage() {
                         {ev.client_name ? ` • ${ev.client_name}` : ""}
                       </p>
                     </div>
-                    <Badge variant={eventBadgeVariant(ev.status)}>
-                      {EVENT_STATUS_LABELS[ev.status]}
-                    </Badge>
+                    {ev.awaiting_return ? (
+                      <Badge variant="amber">
+                        Concluído • Aguardando recolha
+                      </Badge>
+                    ) : (
+                      <Badge variant={eventBadgeVariant(ev.status)}>
+                        {EVENT_STATUS_LABELS[ev.status]}
+                      </Badge>
+                    )}
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
                     <span>

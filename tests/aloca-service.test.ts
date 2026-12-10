@@ -584,4 +584,109 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
       true
     );
   });
+
+  it("atualiza status do evento automaticamente para Em Andamento na janela e Concluído aguardando recolha após término", async () => {
+    const { repo, adminA, supervisorA, operatorA } =
+      await setupMultiCompanyFixture();
+
+    const now = Date.now();
+    const hour = 3600_000;
+
+    // 1. Evento futuro planejado -> permanece planned
+    const futureEv = await supervisorA.createEvent({
+      name: "Evento Futuro",
+      venue_name: "Auditório Futuro",
+      start_date: new Date(now + 24 * hour).toISOString(),
+      end_date: new Date(now + 48 * hour).toISOString(),
+      status: "planned",
+    });
+    expect(futureEv.status).toBe("planned");
+    expect(futureEv.awaiting_return).toBe(false);
+
+    // 2. Evento planejado dentro da janela atual -> vira active automaticamente
+    const liveEv = await supervisorA.createEvent({
+      name: "Evento em Janela Atual",
+      venue_name: "Centro Expo",
+      start_date: new Date(now - 2 * hour).toISOString(),
+      end_date: new Date(now + 6 * hour).toISOString(),
+      status: "planned",
+    });
+    expect(liveEv.status).toBe("active");
+
+    // 3. Aloca equipamento no evento em andamento e simula passagem do horário de término
+    const proj = await adminA.createEquipment({
+      code: "PROJ-AUTO-01",
+      name: "Projetor Laser 10k",
+      category: "Vídeo / LED",
+      tracking_type: "unique",
+      total_quantity: 1,
+      status: "available",
+    });
+
+    const alloc = await supervisorA.allocateEquipment({
+      equipment_id: proj.id,
+      event_id: liveEv.id,
+      location_id: liveEv.locations[0].id,
+      quantity: 1,
+      mode: "allocate",
+    });
+
+    // Atualiza datas diretamente no repositório simulando que o evento já terminou
+    await repo.updateEvent(liveEv.id, {
+      start_date: new Date(now - 10 * hour).toISOString(),
+      end_date: new Date(now - 1 * hour).toISOString(),
+      status: "active",
+    });
+
+    // Mesmo quando consultado por um Operador, o status vira completed + awaiting_return = true
+    const detailAfterEnd = await operatorA.getEventDetail(liveEv.id);
+    expect(detailAfterEnd.status).toBe("completed");
+    expect(detailAfterEnd.awaiting_return).toBe(true);
+    expect(detailAfterEnd.pending_return_units_count).toBe(1);
+
+    // Aparece no Dashboard como evento aguardando recolha
+    const dash = await operatorA.getDashboard();
+    expect(dash.kpis.awaiting_return_events).toBe(1);
+    expect(
+      dash.active_and_upcoming_events.some(
+        (e) => e.id === liveEv.id && e.awaiting_return
+      )
+    ).toBe(true);
+
+    // Não permite novas alocações após encerramento
+    const eq2 = await adminA.createEquipment({
+      code: "CAB-AUTO-02",
+      name: "Cabo XLR",
+      category: "Cabos / Acessórios",
+      tracking_type: "bulk",
+      total_quantity: 5,
+      status: "available",
+    });
+    await expect(
+      supervisorA.allocateEquipment({
+        equipment_id: eq2.id,
+        event_id: liveEv.id,
+        location_id: liveEv.locations[0].id,
+        quantity: 1,
+        mode: "allocate",
+      })
+    ).rejects.toThrow(DomainError);
+
+    // Operador recolhe o equipamento -> awaiting_return passa para false
+    await operatorA.returnAllocation(alloc.id, { return_condition: "ok" });
+    const detailAfterReturn = await supervisorA.getEventDetail(liveEv.id);
+    expect(detailAfterReturn.status).toBe("completed");
+    expect(detailAfterReturn.awaiting_return).toBe(false);
+    expect(detailAfterReturn.pending_return_units_count).toBe(0);
+
+    // 4. Evento cancelado nunca muda automaticamente pela janela
+    const cancelledEv = await supervisorA.createEvent({
+      name: "Evento Cancelado",
+      venue_name: "Salão B",
+      start_date: new Date(now - 2 * hour).toISOString(),
+      end_date: new Date(now + 2 * hour).toISOString(),
+      status: "cancelled",
+    });
+    expect(cancelledEv.status).toBe("cancelled");
+  });
 });

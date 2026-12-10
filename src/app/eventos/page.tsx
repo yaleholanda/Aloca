@@ -53,7 +53,9 @@ export default function EventsPage() {
   });
   const events = useMemo(() => eventsRes?.events ?? [], [eventsRes]);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | EventStatus>("all");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "awaiting_return" | EventStatus
+  >("all");
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<EventSummary | null>(null);
@@ -63,7 +65,11 @@ export default function EventsPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return events.filter((ev) => {
-      if (statusFilter !== "all" && ev.status !== statusFilter) return false;
+      if (statusFilter === "awaiting_return") {
+        if (!ev.awaiting_return) return false;
+      } else if (statusFilter !== "all" && ev.status !== statusFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         ev.name.toLowerCase().includes(q) ||
@@ -140,13 +146,16 @@ export default function EventsPage() {
         <select
           value={statusFilter}
           onChange={(e) =>
-            setStatusFilter(e.target.value as "all" | EventStatus)
+            setStatusFilter(
+              e.target.value as "all" | "awaiting_return" | EventStatus
+            )
           }
           className="input-field"
         >
           <option value="all">Todos os status</option>
           <option value="active">Em Andamento</option>
           <option value="planned">Planejado</option>
+          <option value="awaiting_return">Concluído • Aguardando recolha</option>
           <option value="completed">Concluído</option>
           <option value="cancelled">Cancelado</option>
         </select>
@@ -183,7 +192,11 @@ export default function EventsPage() {
             <div
               key={ev.id}
               onMouseEnter={() => prefetchUrl(`/api/events/${ev.id}`)}
-              className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs transition hover:border-indigo-200"
+              className={`flex flex-col justify-between rounded-2xl border bg-white p-5 shadow-2xs transition ${
+                ev.awaiting_return
+                  ? "border-amber-300 hover:border-amber-400"
+                  : "border-slate-200 hover:border-indigo-200"
+              }`}
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
@@ -199,9 +212,17 @@ export default function EventsPage() {
                       {ev.client_name ? ` • ${ev.client_name}` : ""}
                     </p>
                   </div>
-                  <Badge variant={eventBadgeVariant(ev.status)}>
-                    {EVENT_STATUS_LABELS[ev.status]}
-                  </Badge>
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    {ev.awaiting_return ? (
+                      <Badge variant="amber">
+                        Concluído • Aguardando recolha
+                      </Badge>
+                    ) : (
+                      <Badge variant={eventBadgeVariant(ev.status)}>
+                        {EVENT_STATUS_LABELS[ev.status]}
+                      </Badge>
+                    )}
+                  </div>
                 </div>
 
                 <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-xs">
@@ -264,9 +285,13 @@ export default function EventsPage() {
 
                 <Link
                   href={`/eventos/${ev.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    ev.awaiting_return
+                      ? "bg-amber-100 text-amber-900 hover:bg-amber-200"
+                      : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                  }`}
                 >
-                  Abrir Evento
+                  {ev.awaiting_return ? "Conferir / Recolher" : "Abrir Evento"}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>

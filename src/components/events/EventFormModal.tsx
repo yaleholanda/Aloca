@@ -268,6 +268,11 @@ export function EventFormModal({
             </select>
           </div>
         </div>
+        <p className="-mt-2 text-[11px] text-slate-500">
+          Status automático pela janela: eventos <strong>Planejados</strong> passam
+          para <strong>Em Andamento</strong> ao iniciar e para{" "}
+          <strong>Concluído (aguardando recolha)</strong> após o término.
+        </p>
 
         {!isEditing && (
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">

@@ -1,4 +1,8 @@
 import { getRolePermissions, isSuperAdminEmail } from "@/lib/auth/permissions";
+import {
+  isEventAwaitingReturn,
+  resolveEffectiveEventStatus,
+} from "@/lib/event-status";
 import { APP_VERSION } from "@/lib/format";
 import type { AlocaRepository } from "@/lib/repositories/types";
 import type {
@@ -66,6 +70,37 @@ export class AlocaService {
 
   private performer(input?: string | null): string {
     return input?.trim() || this.actor.fullName || this.actor.email || "Operador";
+  }
+
+  /**
+   * Synchronizes event statuses against the current timestamp:
+   * - planned within [start_date, end_date] -> active
+   * - planned/active after end_date -> completed (awaiting equipment return if items remain)
+   * Always returns accurate statuses in-memory for all roles (including operators)
+   * and persists updates to the database when the actor has permission to manage events.
+   */
+  private async syncEventStatuses(events: EventRecord[]): Promise<EventRecord[]> {
+    const now = new Date();
+    const updates: Array<{ id: string; nextStatus: EventStatus }> = [];
+
+    const synced = events.map((ev) => {
+      const nextStatus = resolveEffectiveEventStatus(ev, now);
+      if (nextStatus !== ev.status) {
+        updates.push({ id: ev.id, nextStatus });
+        return { ...ev, status: nextStatus };
+      }
+      return ev;
+    });
+
+    if (updates.length > 0 && this.perms.canManageEvents) {
+      await Promise.allSettled(
+        updates.map(({ id, nextStatus }) =>
+          this.repo.updateEvent(id, { status: nextStatus })
+        )
+      );
+    }
+
+    return synced;
   }
 
   // ---------------------------------------------------------------------------
@@ -426,7 +461,7 @@ export class AlocaService {
   // Dashboard
   // ---------------------------------------------------------------------------
   async getDashboard(): Promise<DashboardData> {
-    const [equipments, events, locations, activeAllocs, activeLoans, allLogs, companies] =
+    const [equipments, rawEvents, locations, activeAllocs, activeLoans, allLogs, companies] =
       await Promise.all([
         this.repo.listEquipments(this.actor.companyId),
         this.repo.listEvents(this.actor.companyId),
@@ -443,6 +478,7 @@ export class AlocaService {
         this.repo.listCompanies(),
       ]);
 
+    const events = await this.syncEventStatuses(rawEvents);
     const company = companies.find((c) => c.id === this.actor.companyId) ?? null;
     const recentLogs = allLogs.slice(0, 12);
 
@@ -486,32 +522,46 @@ export class AlocaService {
         return acc + Math.max(0, e.total_quantity - committed - loaned);
       }, 0);
 
-    const summaries: EventSummary[] = events
-      .filter((e) => e.status === "active" || e.status === "planned")
+    const allEventSummaries: EventSummary[] = events.map((event) => {
+      const evLocations = locations.filter((l) => l.event_id === event.id);
+      const evAllocs = activeAllocs.filter((a) => a.event_id === event.id);
+      const reserved = evAllocs
+        .filter((a) => a.status === "reserved")
+        .reduce((sum, a) => sum + a.quantity, 0);
+      const allocated = evAllocs.filter((a) => a.status === "allocated");
+      const allocatedUnitsCount = allocated.reduce(
+        (sum, a) => sum + a.quantity,
+        0
+      );
+      const uniqueEqIds = new Set(allocated.map((a) => a.equipment_id));
+      const pendingReturnUnits = reserved + allocatedUnitsCount;
+      return {
+        ...event,
+        locations_count: evLocations.length,
+        reserved_units_count: reserved,
+        allocated_items_count: uniqueEqIds.size,
+        allocated_units_count: allocatedUnitsCount,
+        pending_return_units_count: pendingReturnUnits,
+        awaiting_return: isEventAwaitingReturn(event.status, pendingReturnUnits),
+      };
+    });
+
+    const priorityRank = (ev: EventSummary) => {
+      if (ev.awaiting_return) return 0;
+      if (ev.status === "active") return 1;
+      return 2;
+    };
+
+    const summaries: EventSummary[] = allEventSummaries
+      .filter(
+        (e) => e.awaiting_return || e.status === "active" || e.status === "planned"
+      )
       .sort((a, b) => {
-        if (a.status !== b.status) return a.status === "active" ? -1 : 1;
+        const diff = priorityRank(a) - priorityRank(b);
+        if (diff !== 0) return diff;
         return (
           new Date(a.start_date).getTime() - new Date(b.start_date).getTime()
         );
-      })
-      .map((event) => {
-        const evLocations = locations.filter((l) => l.event_id === event.id);
-        const evAllocs = activeAllocs.filter((a) => a.event_id === event.id);
-        const reserved = evAllocs
-          .filter((a) => a.status === "reserved")
-          .reduce((sum, a) => sum + a.quantity, 0);
-        const allocated = evAllocs.filter((a) => a.status === "allocated");
-        const uniqueEqIds = new Set(allocated.map((a) => a.equipment_id));
-        return {
-          ...event,
-          locations_count: evLocations.length,
-          reserved_units_count: reserved,
-          allocated_items_count: uniqueEqIds.size,
-          allocated_units_count: allocated.reduce(
-            (sum, a) => sum + a.quantity,
-            0
-          ),
-        };
       });
 
     return {
@@ -531,6 +581,8 @@ export class AlocaService {
         ).length,
         active_events: events.filter((e) => e.status === "active").length,
         planned_events: events.filter((e) => e.status === "planned").length,
+        awaiting_return_events: allEventSummaries.filter((e) => e.awaiting_return)
+          .length,
         total_movements: allLogs.length,
       },
       active_and_upcoming_events: summaries,
@@ -548,7 +600,7 @@ export class AlocaService {
   // Equipments
   // ---------------------------------------------------------------------------
   async listEquipmentsWithAvailability(): Promise<EquipmentWithAvailability[]> {
-    const [equipments, activeAllocs, events, locations, activeLoans, companies] =
+    const [equipments, activeAllocs, rawEvents, locations, activeLoans, companies] =
       await Promise.all([
         this.repo.listEquipments(this.actor.companyId),
         this.repo.listAllocations({
@@ -564,6 +616,7 @@ export class AlocaService {
         this.repo.listCompanies(),
       ]);
 
+    const events = await this.syncEventStatuses(rawEvents);
     const eventMap = new Map(events.map((e) => [e.id, e]));
     const locationMap = new Map(locations.map((l) => [l.id, l]));
     const companyMap = new Map(companies.map((c) => [c.id, c]));
@@ -667,7 +720,7 @@ export class AlocaService {
     equipment: EquipmentWithAvailability;
     movements: EnrichedMovementLog[];
   }> {
-    const [rawEquipment, activeAllocs, activeLoans, logs, events, locations, companies] =
+    const [rawEquipment, activeAllocs, activeLoans, logs, rawEvents, locations, companies] =
       await Promise.all([
         this.repo.getEquipmentById(id),
         this.repo.listAllocations({
@@ -692,6 +745,8 @@ export class AlocaService {
     if (!rawEquipment) {
       throw new DomainError("Equipamento não encontrado.", 404);
     }
+
+    const events = await this.syncEventStatuses(rawEvents);
 
     const incomingLoans = activeLoans.filter(
       (l) => l.borrower_company_id === this.actor.companyId
@@ -1390,7 +1445,7 @@ export class AlocaService {
   // Events & Event Locations
   // ---------------------------------------------------------------------------
   async listEventSummaries(): Promise<EventSummary[]> {
-    const [events, locations, activeAllocs] = await Promise.all([
+    const [rawEvents, locations, activeAllocs] = await Promise.all([
       this.repo.listEvents(this.actor.companyId),
       this.repo.listLocations(this.actor.companyId),
       this.repo.listAllocations({
@@ -1399,6 +1454,8 @@ export class AlocaService {
       }),
     ]);
 
+    const events = await this.syncEventStatuses(rawEvents);
+
     return events.map((event) => {
       const evLocations = locations.filter((l) => l.event_id === event.id);
       const evAllocs = activeAllocs.filter((a) => a.event_id === event.id);
@@ -1406,16 +1463,17 @@ export class AlocaService {
         .filter((a) => a.status === "reserved")
         .reduce((sum, a) => sum + a.quantity, 0);
       const allocated = evAllocs.filter((a) => a.status === "allocated");
+      const allocatedUnits = allocated.reduce((sum, a) => sum + a.quantity, 0);
       const uniqueEqIds = new Set(allocated.map((a) => a.equipment_id));
+      const pendingReturnUnits = reservedUnits + allocatedUnits;
       return {
         ...event,
         locations_count: evLocations.length,
         reserved_units_count: reservedUnits,
         allocated_items_count: uniqueEqIds.size,
-        allocated_units_count: allocated.reduce(
-          (sum, a) => sum + a.quantity,
-          0
-        ),
+        allocated_units_count: allocatedUnits,
+        pending_return_units_count: pendingReturnUnits,
+        awaiting_return: isEventAwaitingReturn(event.status, pendingReturnUnits),
       };
     });
   }
@@ -1424,7 +1482,7 @@ export class AlocaService {
     const [
       allEventAllocs,
       equipments,
-      allEvents,
+      rawEvents,
       allLocations,
       logs,
       companies,
@@ -1448,6 +1506,7 @@ export class AlocaService {
       }),
     ]);
 
+    const allEvents = await this.syncEventStatuses(rawEvents);
     const event = allEvents.find((e) => e.id === id);
     if (!event || event.company_id !== this.actor.companyId) {
       throw new DomainError("Evento não encontrado nesta empresa.", 404);
@@ -1484,14 +1543,20 @@ export class AlocaService {
       }
     );
 
+    const activeEventAllocs = enrich(
+      allEventAllocs.filter(
+        (a) => a.status === "reserved" || a.status === "allocated"
+      )
+    );
+    const pendingReturnUnits = activeEventAllocs.reduce(
+      (sum, a) => sum + a.quantity,
+      0
+    );
+
     return {
       ...event,
       locations,
-      allocations: enrich(
-        allEventAllocs.filter(
-          (a) => a.status === "reserved" || a.status === "allocated"
-        )
-      ),
+      allocations: activeEventAllocs,
       returned_allocations: enrich(
         allEventAllocs.filter((a) => a.status === "returned")
       ),
@@ -1503,6 +1568,8 @@ export class AlocaService {
         locationMap,
         companyMap
       ),
+      pending_return_units_count: pendingReturnUnits,
+      awaiting_return: isEventAwaitingReturn(event.status, pendingReturnUnits),
     };
   }
 
@@ -1533,14 +1600,22 @@ export class AlocaService {
       );
     }
 
+    const startIso = new Date(input.start_date).toISOString();
+    const endIso = new Date(input.end_date).toISOString();
+    const effectiveStatus = resolveEffectiveEventStatus({
+      status: input.status,
+      start_date: startIso,
+      end_date: endIso,
+    });
+
     const event = await this.repo.createEvent({
       company_id: this.actor.companyId,
       name: input.name.trim(),
       client_name: input.client_name?.trim() || null,
       venue_name: input.venue_name.trim(),
-      start_date: new Date(input.start_date).toISOString(),
-      end_date: new Date(input.end_date).toISOString(),
-      status: input.status,
+      start_date: startIso,
+      end_date: endIso,
+      status: effectiveStatus,
       notes: input.notes?.trim() || null,
     });
 
@@ -1612,7 +1687,7 @@ export class AlocaService {
 
     if (
       patch.status &&
-      (patch.status === "completed" || patch.status === "cancelled") &&
+      patch.status === "cancelled" &&
       patch.status !== current.status
     ) {
       const activeAllocs = await this.repo.listAllocations({
@@ -1623,11 +1698,17 @@ export class AlocaService {
       if (activeAllocs.length > 0) {
         const totalUnits = activeAllocs.reduce((sum, a) => sum + a.quantity, 0);
         throw new DomainError(
-          `Este evento ainda possui ${totalUnits} unidade(s) reservada(s) ou alocada(s). Confira e recolha os equipamentos antes de encerrar.`,
+          `Este evento ainda possui ${totalUnits} unidade(s) reservada(s) ou alocada(s). Confira e recolha os equipamentos antes de cancelar.`,
           409
         );
       }
     }
+
+    const nextStatus = resolveEffectiveEventStatus({
+      status: patch.status ?? current.status,
+      start_date: startDate,
+      end_date: endDate,
+    });
 
     return this.repo.updateEvent(id, {
       name: patch.name?.trim() ?? current.name,
@@ -1638,7 +1719,7 @@ export class AlocaService {
       venue_name: patch.venue_name?.trim() ?? current.venue_name,
       start_date: startDate,
       end_date: endDate,
-      status: patch.status ?? current.status,
+      status: nextStatus,
       notes:
         patch.notes !== undefined
           ? patch.notes?.trim() || null
@@ -1841,7 +1922,11 @@ export class AlocaService {
         409
       );
     }
-    if (event.status === "completed" || event.status === "cancelled") {
+    const effectiveEventStatus = resolveEffectiveEventStatus(event);
+    if (effectiveEventStatus !== event.status && this.perms.canManageEvents) {
+      await this.repo.updateEvent(event.id, { status: effectiveEventStatus });
+    }
+    if (effectiveEventStatus === "completed" || effectiveEventStatus === "cancelled") {
       throw new DomainError(
         "Não é possível reservar ou alocar em eventos concluídos ou cancelados.",
         409
@@ -2143,7 +2228,11 @@ export class AlocaService {
     if (!destEvent || destEvent.company_id !== this.actor.companyId) {
       throw new DomainError("Evento de destino não encontrado.", 404);
     }
-    if (destEvent.status === "completed" || destEvent.status === "cancelled") {
+    const effectiveDestStatus = resolveEffectiveEventStatus(destEvent);
+    if (effectiveDestStatus !== destEvent.status && this.perms.canManageEvents) {
+      await this.repo.updateEvent(destEvent.id, { status: effectiveDestStatus });
+    }
+    if (effectiveDestStatus === "completed" || effectiveDestStatus === "cancelled") {
       throw new DomainError(
         "Não é possível transferir para eventos concluídos ou cancelados.",
         409
