@@ -17,7 +17,7 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { apiFetch } from "@/lib/http";
 import type { EnrichedEquipmentLoan } from "@/types/domain";
 
-export default function LoansPage() {
+export default function CompanyLoansPage() {
   const { permissions } = useSession();
   const [loans, setLoans] = useState<EnrichedEquipmentLoan[]>([]);
   const [loading, setLoading] = useState(true);
@@ -28,7 +28,7 @@ export default function LoansPage() {
     try {
       setError(null);
       const res = await apiFetch<{ loans: EnrichedEquipmentLoan[] }>("/api/loans");
-      setLoans(res.loans);
+      setLoans(res.loans.filter((l) => l.borrower_type === "company"));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Erro ao carregar empréstimos."
@@ -86,11 +86,11 @@ export default function LoansPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Empréstimos (Usuários e Empresas)
+            Empréstimos entre Empresas
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Empreste equipamentos temporariamente para usuários ou empresas
-            parceiras e acompanhe equipamentos recebidos em empréstimo.
+            Empreste equipamentos temporariamente para empresas parceiras ou
+            acompanhe equipamentos recebidos em empréstimo.
           </p>
         </div>
         <button
@@ -99,7 +99,7 @@ export default function LoansPage() {
           className="btn-primary"
         >
           <Plus className="h-4 w-4" />
-          Novo Empréstimo
+          Emprestar para Empresa
         </button>
       </div>
 
@@ -111,12 +111,12 @@ export default function LoansPage() {
 
       {loading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-          Carregando empréstimos...
+          Carregando empréstimos entre empresas...
         </div>
       ) : loans.length === 0 ? (
         <EmptyState
           icon={<Handshake className="h-6 w-6" />}
-          title="Nenhum empréstimo registrado"
+          title="Nenhum empréstimo entre empresas registrado"
           description="Você pode emprestar equipamentos do seu estoque para outras empresas cadastradas mantendo a propriedade original."
           action={
             <button
@@ -125,7 +125,7 @@ export default function LoansPage() {
               className="btn-primary"
             >
               <Plus className="h-4 w-4" />
-              Emprestar Equipamento
+              Emprestar para Empresa
             </button>
           }
         />
@@ -137,7 +137,7 @@ export default function LoansPage() {
             </h2>
             {activeLoans.length === 0 ? (
               <p className="rounded-xl border border-dashed border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
-                Nenhum empréstimo em aberto no momento.
+                Nenhum empréstimo entre empresas em aberto no momento.
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -151,26 +151,16 @@ export default function LoansPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge
                             variant={
-                              loan.direction === "incoming"
-                                ? "sky"
-                                : loan.borrower_type === "user"
-                                  ? "violet"
-                                  : "amber"
+                              loan.direction === "incoming" ? "sky" : "amber"
                             }
                           >
                             {loan.direction === "incoming" ? (
                               <>
                                 <ArrowDownLeft className="h-3 w-3" /> Recebido
                               </>
-                            ) : loan.borrower_type === "user" ? (
-                              <>
-                                <ArrowUpRight className="h-3 w-3" /> Para
-                                Usuário
-                              </>
                             ) : (
                               <>
-                                <ArrowUpRight className="h-3 w-3" /> Para
-                                Empresa
+                                <ArrowUpRight className="h-3 w-3" /> Enviado
                               </>
                             )}
                           </Badge>
@@ -189,9 +179,7 @@ export default function LoansPage() {
                       <p>
                         {loan.direction === "outgoing" ? (
                           <>
-                            {loan.borrower_type === "user"
-                              ? "Emprestado para o usuário: "
-                              : "Emprestado para a empresa: "}
+                            Emprestado para:{" "}
                             <strong className="text-slate-900">
                               {loan.borrower_display_name}
                             </strong>
@@ -244,7 +232,7 @@ export default function LoansPage() {
                     <thead className="bg-slate-50 font-semibold uppercase tracking-wider text-slate-500">
                       <tr>
                         <th className="px-4 py-3">Equipamento</th>
-                        <th className="px-4 py-3">Direção / Empresa</th>
+                        <th className="px-4 py-3">Empresa</th>
                         <th className="px-4 py-3">Qtd.</th>
                         <th className="px-4 py-3">Devolvido em</th>
                       </tr>
@@ -262,9 +250,7 @@ export default function LoansPage() {
                           </td>
                           <td className="px-4 py-3 text-slate-600">
                             {l.direction === "outgoing"
-                              ? l.borrower_type === "user"
-                                ? `Emprestado p/ usuário ${l.borrower_display_name}`
-                                : `Enviado p/ empresa ${l.borrower_display_name}`
+                              ? `Enviado para ${l.borrower_display_name}`
                               : `Recebido de ${l.owner_company_name}`}
                           </td>
                           <td className="px-4 py-3 font-semibold">
@@ -286,6 +272,7 @@ export default function LoansPage() {
 
       <LoanEquipmentModal
         open={createOpen}
+        lockedBorrowerType="company"
         onClose={() => setCreateOpen(false)}
         onCompleted={load}
       />

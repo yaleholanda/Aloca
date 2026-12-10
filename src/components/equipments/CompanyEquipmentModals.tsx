@@ -191,18 +191,22 @@ export function LoanEquipmentModal({
   open,
   onClose,
   preselectedEquipment,
+  lockedBorrowerType,
   onCompleted,
 }: {
   open: boolean;
   onClose: () => void;
   preselectedEquipment?: EquipmentWithAvailability | null;
+  lockedBorrowerType?: LoanBorrowerType;
   onCompleted: () => void;
 }) {
   const { session } = useSession();
   const [equipments, setEquipments] = useState<EquipmentWithAvailability[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [members, setMembers] = useState<CompanyMember[]>([]);
-  const [borrowerType, setBorrowerType] = useState<LoanBorrowerType>("user");
+  const [borrowerType, setBorrowerType] = useState<LoanBorrowerType>(
+    lockedBorrowerType ?? "user"
+  );
   const [equipmentId, setEquipmentId] = useState("");
   const [borrowerCompanyId, setBorrowerCompanyId] = useState("");
   const [borrowerMemberId, setBorrowerMemberId] = useState("");
@@ -249,13 +253,13 @@ export function LoanEquipmentModal({
         setEquipmentId(preselectedEquipment?.id || ownAvailable[0]?.id || "");
         setBorrowerCompanyId(otherCompanies[0]?.id ?? "");
         setBorrowerMemberId(activeMembers[0]?.id ?? "__custom__");
-        setBorrowerType(otherCompanies.length > 0 ? "user" : "user");
+        setBorrowerType(lockedBorrowerType ?? "user");
       })
       .catch((err) =>
         setError(err instanceof Error ? err.message : "Erro ao carregar dados.")
       )
       .finally(() => setLoading(false));
-  }, [open, preselectedEquipment, session?.activeCompany?.id]);
+  }, [open, preselectedEquipment, lockedBorrowerType, session?.activeCompany?.id]);
 
   const selectedEq = equipments.find((e) => e.id === equipmentId);
   const isCustomUser = borrowerMemberId === "__custom__" || members.length === 0;
@@ -321,12 +325,26 @@ export function LoanEquipmentModal({
         ? Boolean(customUserName.trim())
         : Boolean(borrowerMemberId));
 
+  const modalTitle =
+    lockedBorrowerType === "company"
+      ? "Emprestar Equipamento para Empresa"
+      : lockedBorrowerType === "user"
+        ? "Emprestar Equipamento para Usuário"
+        : "Emprestar Equipamento";
+
+  const modalDescription =
+    lockedBorrowerType === "company"
+      ? "A propriedade permanece na sua empresa; a empresa destinatária poderá alocar o equipamento até a devolução."
+      : lockedBorrowerType === "user"
+        ? "Registre o empréstimo para um usuário cadastrado da empresa ou pessoa externa, acompanhando a devolução."
+        : "Empreste equipamentos temporariamente para um usuário ou para outra empresa, mantendo a rastreabilidade até a devolução.";
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Emprestar Equipamento"
-      description="Empreste equipamentos temporariamente para um usuário ou para outra empresa, mantendo a rastreabilidade até a devolução."
+      title={modalTitle}
+      description={modalDescription}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
@@ -335,31 +353,33 @@ export function LoanEquipmentModal({
           </div>
         )}
 
-        {/* Borrower Type Toggle */}
-        <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
-          <button
-            type="button"
-            onClick={() => setBorrowerType("user")}
-            className={`rounded-lg py-2 text-xs font-semibold transition ${
-              borrowerType === "user"
-                ? "bg-white text-indigo-700 shadow-2xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Para Usuário
-          </button>
-          <button
-            type="button"
-            onClick={() => setBorrowerType("company")}
-            className={`rounded-lg py-2 text-xs font-semibold transition ${
-              borrowerType === "company"
-                ? "bg-white text-indigo-700 shadow-2xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Para Empresa
-          </button>
-        </div>
+        {/* Borrower Type Toggle (shown only when not locked to a specific screen) */}
+        {!lockedBorrowerType && (
+          <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setBorrowerType("user")}
+              className={`rounded-lg py-2 text-xs font-semibold transition ${
+                borrowerType === "user"
+                  ? "bg-white text-indigo-700 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Para Usuário
+            </button>
+            <button
+              type="button"
+              onClick={() => setBorrowerType("company")}
+              className={`rounded-lg py-2 text-xs font-semibold transition ${
+                borrowerType === "company"
+                  ? "bg-white text-indigo-700 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Para Empresa
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <p className="text-sm text-slate-500">

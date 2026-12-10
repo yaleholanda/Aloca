@@ -15,6 +15,7 @@ import {
   MapPin,
   Settings,
   ShieldCheck,
+  UserCheck,
   Users,
   Warehouse,
 } from "lucide-react";
@@ -51,9 +52,16 @@ export function AppShell({
     { href: "/eventos", label: "Eventos", shortLabel: "Eventos", icon: CalendarRange, show: true },
     {
       href: "/emprestimos",
-      label: "Empréstimos",
-      shortLabel: "Emprést.",
+      label: "Empréstimos (Empresas)",
+      shortLabel: "Emp. Empr.",
       icon: Handshake,
+      show: permissions.canLoanBetweenCompanies,
+    },
+    {
+      href: "/emprestimos-usuarios",
+      label: "Empréstimos (Usuários)",
+      shortLabel: "Emp. Usu.",
+      icon: UserCheck,
       show: permissions.canLoanBetweenCompanies,
     },
     {
