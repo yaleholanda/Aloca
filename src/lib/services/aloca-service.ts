@@ -486,9 +486,14 @@ export class AlocaService {
         active_positions: positions,
         active_loans_out: outgoingLoans.map((l) => ({
           loan_id: l.id,
+          borrower_type: l.borrower_type,
           borrower_company_id: l.borrower_company_id,
-          borrower_company_name:
-            companyMap.get(l.borrower_company_id)?.name ?? "Empresa",
+          borrower_name:
+            l.borrower_type === "user"
+              ? l.borrower_user_name || "Usuário"
+              : (l.borrower_company_id
+                  ? companyMap.get(l.borrower_company_id)?.name
+                  : null) ?? "Empresa",
           quantity: l.quantity,
           expected_return_date: l.expected_return_date,
         })),
@@ -897,14 +902,24 @@ export class AlocaService {
 
     return loans.map((l) => {
       const eq = eqMap.get(l.equipment_id);
+      const borrowerCompName = l.borrower_company_id
+        ? compMap.get(l.borrower_company_id)?.name ?? "Empresa"
+        : null;
+      const borrowerDisplayName =
+        l.borrower_type === "user"
+          ? l.borrower_user_email
+            ? `${l.borrower_user_name || "Usuário"} (${l.borrower_user_email})`
+            : l.borrower_user_name || "Usuário"
+          : borrowerCompName ?? "Empresa";
+
       return {
         ...l,
         equipment_code: eq?.code ?? "—",
         equipment_name: eq?.name ?? "Equipamento",
         equipment_tracking_type: eq?.tracking_type ?? "unique",
         owner_company_name: compMap.get(l.owner_company_id)?.name ?? "Empresa",
-        borrower_company_name:
-          compMap.get(l.borrower_company_id)?.name ?? "Empresa",
+        borrower_company_name: borrowerCompName,
+        borrower_display_name: borrowerDisplayName,
         direction:
           l.owner_company_id === this.actor.companyId ? "outgoing" : "incoming",
       };
@@ -913,7 +928,11 @@ export class AlocaService {
 
   async createLoan(input: {
     equipment_id: string;
-    borrower_company_id: string;
+    borrower_type?: "company" | "user";
+    borrower_company_id?: string | null;
+    borrower_member_id?: string | null;
+    borrower_user_name?: string | null;
+    borrower_user_email?: string | null;
     quantity: number;
     expected_return_date?: string | null;
     performed_by?: string;
@@ -921,8 +940,10 @@ export class AlocaService {
   }) {
     this.requirePermission(
       this.perms.canLoanBetweenCompanies,
-      "emprestar equipamentos para outras empresas"
+      "emprestar equipamentos"
     );
+
+    const borrowerType = input.borrower_type ?? "company";
 
     const eq = await this.repo.getEquipmentById(input.equipment_id);
     if (!eq || eq.company_id !== this.actor.companyId) {
@@ -937,15 +958,50 @@ export class AlocaService {
         409
       );
     }
-    if (input.borrower_company_id === this.actor.companyId) {
-      throw new DomainError(
-        "Selecione uma empresa destinatária diferente da atual."
-      );
-    }
 
-    const destCompany = await this.repo.getCompanyById(input.borrower_company_id);
-    if (!destCompany) {
-      throw new DomainError("Empresa destinatária não encontrada.", 404);
+    let borrowerCompanyId: string | null = null;
+    let borrowerMemberId: string | null = null;
+    let borrowerUserName: string | null = null;
+    let borrowerUserEmail: string | null = null;
+    let borrowerLabel = "";
+
+    if (borrowerType === "company") {
+      if (!input.borrower_company_id) {
+        throw new DomainError("Selecione a empresa destinatária.");
+      }
+      if (input.borrower_company_id === this.actor.companyId) {
+        throw new DomainError(
+          "Selecione uma empresa destinatária diferente da atual."
+        );
+      }
+      const destCompany = await this.repo.getCompanyById(
+        input.borrower_company_id
+      );
+      if (!destCompany) {
+        throw new DomainError("Empresa destinatária não encontrada.", 404);
+      }
+      borrowerCompanyId = destCompany.id;
+      borrowerLabel = destCompany.name;
+    } else {
+      if (input.borrower_member_id) {
+        const member = await this.repo.getMemberById(input.borrower_member_id);
+        if (!member || member.company_id !== this.actor.companyId) {
+          throw new DomainError("Usuário selecionado não encontrado nesta empresa.", 404);
+        }
+        borrowerMemberId = member.id;
+        borrowerUserName = member.full_name;
+        borrowerUserEmail = member.email;
+      } else {
+        const cleanName = input.borrower_user_name?.trim() || "";
+        if (!cleanName) {
+          throw new DomainError("Informe o nome do usuário destinatário.");
+        }
+        borrowerUserName = cleanName;
+        borrowerUserEmail = input.borrower_user_email?.trim() || null;
+      }
+      borrowerLabel = borrowerUserEmail
+        ? `Usuário ${borrowerUserName} (${borrowerUserEmail})`
+        : `Usuário ${borrowerUserName}`;
     }
 
     const [activeAllocs, activeLoans] = await Promise.all([
@@ -979,7 +1035,11 @@ export class AlocaService {
     const loan = await this.repo.createLoan({
       equipment_id: eq.id,
       owner_company_id: this.actor.companyId,
-      borrower_company_id: input.borrower_company_id,
+      borrower_type: borrowerType,
+      borrower_company_id: borrowerCompanyId,
+      borrower_member_id: borrowerMemberId,
+      borrower_user_name: borrowerUserName,
+      borrower_user_email: borrowerUserEmail,
       quantity: qty,
       status: "active",
       loaned_by: this.performer(input.performed_by),
@@ -997,13 +1057,15 @@ export class AlocaService {
       action: "loan_out",
       quantity: qty,
       from_company_id: this.actor.companyId,
-      to_company_id: input.borrower_company_id,
+      to_company_id: borrowerCompanyId,
       from_event_id: null,
       from_location_id: null,
       to_event_id: null,
       to_location_id: null,
       performed_by: this.performer(input.performed_by),
-      notes: input.notes?.trim() || `Emprestado para ${destCompany.name}`,
+      notes: input.notes?.trim()
+        ? `Emprestado para ${borrowerLabel} — ${input.notes.trim()}`
+        : `Emprestado para ${borrowerLabel}`,
     });
 
     return loan;
@@ -1030,7 +1092,10 @@ export class AlocaService {
     }
 
     // Se a empresa tomadora estiver devolvendo, verifica se ainda está alocado em algum evento dela
-    if (loan.borrower_company_id === this.actor.companyId) {
+    if (
+      loan.borrower_type === "company" &&
+      loan.borrower_company_id === this.actor.companyId
+    ) {
       const borrowerAllocs = await this.repo.listAllocations({
         companyId: this.actor.companyId,
         equipmentId: loan.equipment_id,
@@ -1051,6 +1116,11 @@ export class AlocaService {
       notes: input.notes?.trim() || loan.notes,
     });
 
+    const userSuffix =
+      loan.borrower_type === "user" && loan.borrower_user_name
+        ? ` (Usuário: ${loan.borrower_user_name})`
+        : "";
+
     await this.repo.createMovementLog({
       company_id: this.actor.companyId,
       equipment_id: loan.equipment_id,
@@ -1063,7 +1133,9 @@ export class AlocaService {
       to_event_id: null,
       to_location_id: null,
       performed_by: this.performer(input.performed_by),
-      notes: input.notes?.trim() || "Devolução de empréstimo concluída",
+      notes:
+        input.notes?.trim() ||
+        `Devolução de empréstimo concluída${userSuffix}`,
     });
 
     return updated;

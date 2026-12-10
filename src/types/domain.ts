@@ -8,6 +8,7 @@ export type EventStatus = "planned" | "active" | "completed" | "cancelled";
 export type AllocationStatus = "reserved" | "allocated" | "returned";
 export type ReturnCondition = "ok" | "damaged" | "missing_parts";
 export type LoanStatus = "active" | "returned";
+export type LoanBorrowerType = "company" | "user";
 export type MovementAction =
   | "reserve"
   | "allocate"
@@ -129,7 +130,11 @@ export interface EquipmentLoan {
   id: string;
   equipment_id: string;
   owner_company_id: string;
-  borrower_company_id: string;
+  borrower_type: LoanBorrowerType;
+  borrower_company_id: string | null;
+  borrower_member_id: string | null;
+  borrower_user_name: string | null;
+  borrower_user_email: string | null;
   quantity: number;
   status: LoanStatus;
   loaned_by: string;
@@ -200,7 +205,8 @@ export interface EnrichedEquipmentLoan extends EquipmentLoan {
   equipment_name: string;
   equipment_tracking_type: TrackingType;
   owner_company_name: string;
-  borrower_company_name: string;
+  borrower_company_name: string | null;
+  borrower_display_name: string;
   direction: "outgoing" | "incoming";
 }
 
@@ -215,8 +221,9 @@ export interface EquipmentWithAvailability extends Equipment {
   active_positions: AllocationPosition[];
   active_loans_out: Array<{
     loan_id: string;
-    borrower_company_id: string;
-    borrower_company_name: string;
+    borrower_type: LoanBorrowerType;
+    borrower_company_id: string | null;
+    borrower_name: string;
     quantity: number;
     expected_return_date: string | null;
   }>;

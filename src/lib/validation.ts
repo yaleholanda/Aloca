@@ -156,14 +156,39 @@ export const transferCompanySchema = z.object({
   notes: z.string().trim().max(500).optional().nullable(),
 });
 
-export const createLoanSchema = z.object({
-  equipment_id: z.string().min(1, "Equipamento é obrigatório"),
-  borrower_company_id: z.string().min(1, "Empresa destinatária é obrigatória"),
-  quantity: z.coerce.number().int().min(1).default(1),
-  expected_return_date: z.string().optional().nullable(),
-  performed_by: z.string().trim().max(100).optional(),
-  notes: z.string().trim().max(500).optional().nullable(),
-});
+export const createLoanSchema = z
+  .object({
+    equipment_id: z.string().min(1, "Equipamento é obrigatório"),
+    borrower_type: z.enum(["company", "user"]).default("company"),
+    borrower_company_id: z.string().optional().nullable(),
+    borrower_member_id: z.string().optional().nullable(),
+    borrower_user_name: z.string().trim().max(140).optional().nullable(),
+    borrower_user_email: z
+      .string()
+      .trim()
+      .email("E-mail inválido")
+      .max(180)
+      .optional()
+      .nullable()
+      .or(z.literal("")),
+    quantity: z.coerce.number().int().min(1).default(1),
+    expected_return_date: z.string().optional().nullable(),
+    performed_by: z.string().trim().max(100).optional(),
+    notes: z.string().trim().max(500).optional().nullable(),
+  })
+  .refine(
+    (data) =>
+      data.borrower_type === "company"
+        ? Boolean(data.borrower_company_id?.trim())
+        : Boolean(
+            data.borrower_member_id?.trim() || data.borrower_user_name?.trim()
+          ),
+    {
+      message:
+        "Informe a empresa destinatária ou o usuário que receberá o empréstimo.",
+      path: ["borrower_company_id"],
+    }
+  );
 
 export const returnLoanSchema = z.object({
   performed_by: z.string().trim().max(100).optional(),

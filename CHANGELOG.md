@@ -4,6 +4,12 @@ Todas as alterações relevantes do **Aloca** são documentadas neste arquivo.
 
 Este projeto segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Semantic Versioning (SemVer)](https://semver.org/lang/pt-BR/).
 
+## [0.2.1] - 2026-12-10
+
+### Adicionado
+- **Empréstimos para Usuários**: suporte completo na tabela `equipment_loans` (`005_user_loans.sql`), API e interface para emprestar equipamentos tanto para **usuários cadastrados na empresa / pessoas externas** quanto para **outras empresas**, com controle de saldo disponível, histórico e devolução.
+- **Seed do Administrador Inicial** (`003_initial_admin_seed.sql`) e correção de permissões `EXECUTE` nas funções auxiliares de RLS no schema `private` (`004_fix_private_rls_grants.sql`).
+
 ## [0.2.0] - 2026-12-10
 
 ### Adicionado

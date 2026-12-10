@@ -13,6 +13,7 @@ export async function GET() {
     "002_multi_tenant_rbac_loans.sql",
     "003_initial_admin_seed.sql",
     "004_fix_private_rls_grants.sql",
+    "005_user_loans.sql",
   ];
   const sql = files
     .map((f) => {

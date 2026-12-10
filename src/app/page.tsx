@@ -204,7 +204,7 @@ export default function DashboardPage() {
             {loading ? "—" : data?.kpis.loaned_out_units ?? 0}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-500">
-            Em outras empresas
+            Empresas e usuários
           </p>
         </div>
 

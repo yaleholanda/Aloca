@@ -284,4 +284,70 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     expect(betaOwned).toHaveLength(1);
     expect(betaOwned[0].total_quantity).toBe(5);
   });
+
+  it("permite empréstimo de equipamentos para usuários cadastrados e externos com devolução", async () => {
+    const { adminA, supervisorA, operatorA } = await setupMultiCompanyFixture();
+
+    const membro = await adminA.createMember({
+      email: "carlos@alpha.com",
+      full_name: "Carlos Mendes",
+      role: "operator",
+    });
+
+    const mic = await adminA.createEquipment({
+      code: "MIC-01",
+      name: "Microfone Sem Fio Shure ULXD",
+      category: "Áudio",
+      tracking_type: "bulk",
+      total_quantity: 4,
+      status: "available",
+    });
+
+    // Operador não pode emprestar
+    await expect(
+      operatorA.createLoan({
+        equipment_id: mic.id,
+        borrower_type: "user",
+        borrower_user_name: "João Externo",
+        quantity: 1,
+      })
+    ).rejects.toThrow(DomainError);
+
+    // Supervisor empresta 2 unidades para membro cadastrado e 1 para usuário externo
+    const loanMember = await supervisorA.createLoan({
+      equipment_id: mic.id,
+      borrower_type: "user",
+      borrower_member_id: membro.id,
+      quantity: 2,
+      notes: "Teste externo em campo",
+    });
+
+    const loanExternal = await supervisorA.createLoan({
+      equipment_id: mic.id,
+      borrower_type: "user",
+      borrower_user_name: "João Freelancer",
+      borrower_user_email: "joao@freelance.com",
+      quantity: 1,
+    });
+
+    let eq = (await adminA.listEquipmentsWithAvailability())[0];
+    expect(eq.available_quantity).toBe(1);
+    expect(eq.loaned_out_quantity).toBe(3);
+    expect(eq.active_loans_out).toHaveLength(2);
+    expect(eq.active_loans_out.map((l) => l.borrower_name)).toContain(
+      "Carlos Mendes"
+    );
+
+    const loans = await supervisorA.listLoans();
+    expect(loans).toHaveLength(2);
+    expect(loans.every((l) => l.borrower_type === "user")).toBe(true);
+
+    // Devolve ambos e confirma estoque restaurado
+    await supervisorA.returnLoan(loanMember.id, {});
+    await adminA.returnLoan(loanExternal.id, {});
+
+    eq = (await adminA.listEquipmentsWithAvailability())[0];
+    expect(eq.available_quantity).toBe(4);
+    expect(eq.loaned_out_quantity).toBe(0);
+  });
 });

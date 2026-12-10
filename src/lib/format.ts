@@ -7,7 +7,7 @@ import type {
   TrackingType,
 } from "@/types/domain";
 
-export const APP_VERSION = "0.2.0";
+export const APP_VERSION = "0.2.1";
 
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -80,7 +80,7 @@ export const MOVEMENT_ACTION_LABELS: Record<MovementAction, string> = {
   status_change: "Alteração de Status",
   retire: "Baixa Patrimonial",
   transfer_company: "Transferência entre Empresas",
-  loan_out: "Empréstimo para Empresa",
+  loan_out: "Empréstimo",
   loan_return: "Devolução de Empréstimo",
 };
 

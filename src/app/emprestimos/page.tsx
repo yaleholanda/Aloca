@@ -86,11 +86,11 @@ export default function LoansPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Empréstimos entre Empresas
+            Empréstimos (Usuários e Empresas)
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Empreste equipamentos temporariamente para empresas parceiras ou
-            acompanhe equipamentos recebidos em empréstimo.
+            Empreste equipamentos temporariamente para usuários ou empresas
+            parceiras e acompanhe equipamentos recebidos em empréstimo.
           </p>
         </div>
         <button
@@ -151,16 +151,26 @@ export default function LoansPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge
                             variant={
-                              loan.direction === "outgoing" ? "amber" : "sky"
+                              loan.direction === "incoming"
+                                ? "sky"
+                                : loan.borrower_type === "user"
+                                  ? "violet"
+                                  : "amber"
                             }
                           >
-                            {loan.direction === "outgoing" ? (
+                            {loan.direction === "incoming" ? (
                               <>
-                                <ArrowUpRight className="h-3 w-3" /> Enviado
+                                <ArrowDownLeft className="h-3 w-3" /> Recebido
+                              </>
+                            ) : loan.borrower_type === "user" ? (
+                              <>
+                                <ArrowUpRight className="h-3 w-3" /> Para
+                                Usuário
                               </>
                             ) : (
                               <>
-                                <ArrowDownLeft className="h-3 w-3" /> Recebido
+                                <ArrowUpRight className="h-3 w-3" /> Para
+                                Empresa
                               </>
                             )}
                           </Badge>
@@ -179,9 +189,11 @@ export default function LoansPage() {
                       <p>
                         {loan.direction === "outgoing" ? (
                           <>
-                            Emprestado para:{" "}
+                            {loan.borrower_type === "user"
+                              ? "Emprestado para o usuário: "
+                              : "Emprestado para a empresa: "}
                             <strong className="text-slate-900">
-                              {loan.borrower_company_name}
+                              {loan.borrower_display_name}
                             </strong>
                           </>
                         ) : (
@@ -250,7 +262,9 @@ export default function LoansPage() {
                           </td>
                           <td className="px-4 py-3 text-slate-600">
                             {l.direction === "outgoing"
-                              ? `Enviado para ${l.borrower_company_name}`
+                              ? l.borrower_type === "user"
+                                ? `Emprestado p/ usuário ${l.borrower_display_name}`
+                                : `Enviado p/ empresa ${l.borrower_display_name}`
                               : `Recebido de ${l.owner_company_name}`}
                           </td>
                           <td className="px-4 py-3 font-semibold">

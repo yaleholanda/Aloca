@@ -4,7 +4,12 @@ import { useEffect, useState } from "react";
 import { useSession } from "@/components/auth/SessionProvider";
 import { Modal } from "@/components/ui/Modal";
 import { apiFetch } from "@/lib/http";
-import type { Company, EquipmentWithAvailability } from "@/types/domain";
+import type {
+  Company,
+  CompanyMember,
+  EquipmentWithAvailability,
+  LoanBorrowerType,
+} from "@/types/domain";
 
 export function TransferCompanyModal({
   equipment,
@@ -196,8 +201,13 @@ export function LoanEquipmentModal({
   const { session } = useSession();
   const [equipments, setEquipments] = useState<EquipmentWithAvailability[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [members, setMembers] = useState<CompanyMember[]>([]);
+  const [borrowerType, setBorrowerType] = useState<LoanBorrowerType>("user");
   const [equipmentId, setEquipmentId] = useState("");
   const [borrowerCompanyId, setBorrowerCompanyId] = useState("");
+  const [borrowerMemberId, setBorrowerMemberId] = useState("");
+  const [customUserName, setCustomUserName] = useState("");
+  const [customUserEmail, setCustomUserEmail] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [expectedReturnDate, setExpectedReturnDate] = useState("");
   const [notes, setNotes] = useState("");
@@ -210,14 +220,17 @@ export function LoanEquipmentModal({
     setError(null);
     setNotes("");
     setExpectedReturnDate("");
+    setCustomUserName("");
+    setCustomUserEmail("");
     setQuantity(1);
     setLoading(true);
 
     Promise.all([
       apiFetch<{ equipments: EquipmentWithAvailability[] }>("/api/equipments"),
       apiFetch<{ companies: Company[] }>("/api/companies"),
+      apiFetch<{ members: CompanyMember[] }>("/api/members"),
     ])
-      .then(([eqRes, compRes]) => {
+      .then(([eqRes, compRes, memRes]) => {
         const ownAvailable = eqRes.equipments.filter(
           (e) =>
             !e.is_borrowed &&
@@ -227,10 +240,16 @@ export function LoanEquipmentModal({
         const otherCompanies = compRes.companies.filter(
           (c) => c.id !== session?.activeCompany?.id
         );
+        const activeMembers = memRes.members.filter(
+          (m) => m.status !== "inactive"
+        );
         setEquipments(ownAvailable);
         setCompanies(otherCompanies);
+        setMembers(activeMembers);
         setEquipmentId(preselectedEquipment?.id || ownAvailable[0]?.id || "");
         setBorrowerCompanyId(otherCompanies[0]?.id ?? "");
+        setBorrowerMemberId(activeMembers[0]?.id ?? "__custom__");
+        setBorrowerType(otherCompanies.length > 0 ? "user" : "user");
       })
       .catch((err) =>
         setError(err instanceof Error ? err.message : "Erro ao carregar dados.")
@@ -239,25 +258,48 @@ export function LoanEquipmentModal({
   }, [open, preselectedEquipment, session?.activeCompany?.id]);
 
   const selectedEq = equipments.find((e) => e.id === equipmentId);
+  const isCustomUser = borrowerMemberId === "__custom__" || members.length === 0;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!equipmentId || !borrowerCompanyId) return;
+    if (!equipmentId) return;
     setSubmitting(true);
     setError(null);
     try {
+      const payload =
+        borrowerType === "company"
+          ? {
+              equipment_id: equipmentId,
+              borrower_type: "company" as const,
+              borrower_company_id: borrowerCompanyId,
+              quantity:
+                selectedEq?.tracking_type === "bulk" ? Number(quantity) : 1,
+              expected_return_date: expectedReturnDate
+                ? new Date(expectedReturnDate).toISOString()
+                : null,
+              performed_by: session?.user.fullName,
+              notes: notes.trim() || null,
+            }
+          : {
+              equipment_id: equipmentId,
+              borrower_type: "user" as const,
+              borrower_member_id: isCustomUser ? null : borrowerMemberId,
+              borrower_user_name: isCustomUser ? customUserName.trim() : null,
+              borrower_user_email: isCustomUser
+                ? customUserEmail.trim() || null
+                : null,
+              quantity:
+                selectedEq?.tracking_type === "bulk" ? Number(quantity) : 1,
+              expected_return_date: expectedReturnDate
+                ? new Date(expectedReturnDate).toISOString()
+                : null,
+              performed_by: session?.user.fullName,
+              notes: notes.trim() || null,
+            };
+
       await apiFetch("/api/loans", {
         method: "POST",
-        body: JSON.stringify({
-          equipment_id: equipmentId,
-          borrower_company_id: borrowerCompanyId,
-          quantity: selectedEq?.tracking_type === "bulk" ? Number(quantity) : 1,
-          expected_return_date: expectedReturnDate
-            ? new Date(expectedReturnDate).toISOString()
-            : null,
-          performed_by: session?.user.fullName,
-          notes: notes.trim() || null,
-        }),
+        body: JSON.stringify(payload),
       });
       onCompleted();
       onClose();
@@ -270,12 +312,21 @@ export function LoanEquipmentModal({
     }
   }
 
+  const canSubmit =
+    !submitting &&
+    equipments.length > 0 &&
+    (borrowerType === "company"
+      ? companies.length > 0 && Boolean(borrowerCompanyId)
+      : isCustomUser
+        ? Boolean(customUserName.trim())
+        : Boolean(borrowerMemberId));
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Emprestar Equipamento para Outra Empresa"
-      description="A propriedade continua sendo da sua empresa; a empresa destinatária poderá alocar o equipamento até a devolução."
+      title="Emprestar Equipamento"
+      description="Empreste equipamentos temporariamente para um usuário ou para outra empresa, mantendo a rastreabilidade até a devolução."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
@@ -284,12 +335,35 @@ export function LoanEquipmentModal({
           </div>
         )}
 
+        {/* Borrower Type Toggle */}
+        <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+          <button
+            type="button"
+            onClick={() => setBorrowerType("user")}
+            className={`rounded-lg py-2 text-xs font-semibold transition ${
+              borrowerType === "user"
+                ? "bg-white text-indigo-700 shadow-2xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Para Usuário
+          </button>
+          <button
+            type="button"
+            onClick={() => setBorrowerType("company")}
+            className={`rounded-lg py-2 text-xs font-semibold transition ${
+              borrowerType === "company"
+                ? "bg-white text-indigo-700 shadow-2xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Para Empresa
+          </button>
+        </div>
+
         {loading ? (
-          <p className="text-sm text-slate-500">Carregando estoque e empresas...</p>
-        ) : companies.length === 0 ? (
-          <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-            Cadastre pelo menos uma empresa parceira em <strong>Empresas</strong>{" "}
-            para realizar empréstimos.
+          <p className="text-sm text-slate-500">
+            Carregando estoque, usuários e empresas...
           </p>
         ) : equipments.length === 0 ? (
           <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
@@ -318,25 +392,87 @@ export function LoanEquipmentModal({
               </select>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Empresa Destinatária *
-                </label>
-                <select
-                  value={borrowerCompanyId}
-                  onChange={(e) => setBorrowerCompanyId(e.target.value)}
-                  className="input-field"
-                  required
-                >
-                  {companies.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
+            {borrowerType === "company" ? (
+              companies.length === 0 ? (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                  Nenhuma outra empresa cadastrada. Um Administrador precisa
+                  cadastrar a empresa parceira em <strong>Empresas</strong>, ou
+                  selecione <strong>Para Usuário</strong> acima.
+                </p>
+              ) : (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Empresa Destinatária *
+                  </label>
+                  <select
+                    value={borrowerCompanyId}
+                    onChange={(e) => setBorrowerCompanyId(e.target.value)}
+                    className="input-field"
+                    required
+                  >
+                    {companies.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Usuário Destinatário *
+                  </label>
+                  <select
+                    value={borrowerMemberId}
+                    onChange={(e) => setBorrowerMemberId(e.target.value)}
+                    className="input-field"
+                  >
+                    {members.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.full_name} ({m.email})
+                      </option>
+                    ))}
+                    <option value="__custom__">
+                      Outro usuário / pessoa externa (digitar nome)
                     </option>
-                  ))}
-                </select>
-              </div>
+                  </select>
+                </div>
 
+                {isCustomUser && (
+                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        Nome do Usuário *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ex: João Silva (Freelancer)"
+                        value={customUserName}
+                        onChange={(e) => setCustomUserName(e.target.value)}
+                        className="input-field"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        E-mail (opcional)
+                      </label>
+                      <input
+                        type="email"
+                        placeholder="joao@email.com"
+                        value={customUserEmail}
+                        onChange={(e) => setCustomUserEmail(e.target.value)}
+                        className="input-field"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {selectedEq?.tracking_type === "bulk" ? (
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">
@@ -355,19 +491,17 @@ export function LoanEquipmentModal({
               ) : (
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Previsão de Devolução
+                    Quantidade
                   </label>
                   <input
-                    type="date"
-                    value={expectedReturnDate}
-                    onChange={(e) => setExpectedReturnDate(e.target.value)}
+                    type="text"
+                    disabled
+                    value="1 unidade (Patrimônio único)"
                     className="input-field"
                   />
                 </div>
               )}
-            </div>
 
-            {selectedEq?.tracking_type === "bulk" && (
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
                   Previsão de Devolução
@@ -379,7 +513,7 @@ export function LoanEquipmentModal({
                   className="input-field"
                 />
               </div>
-            )}
+            </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
@@ -387,7 +521,7 @@ export function LoanEquipmentModal({
               </label>
               <input
                 type="text"
-                placeholder="Ex: Empréstimo para evento do fim de semana"
+                placeholder="Ex: Retirado para gravação externa / evento"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 className="input-field"
@@ -408,9 +542,7 @@ export function LoanEquipmentModal({
           <button
             type="submit"
             className="btn-primary"
-            disabled={
-              submitting || companies.length === 0 || equipments.length === 0
-            }
+            disabled={!canSubmit}
           >
             {submitting ? "Registrando..." : "Confirmar Empréstimo"}
           </button>
