@@ -227,20 +227,25 @@ export function AppShell({
     <div className="min-h-screen bg-slate-50 text-slate-900 print:bg-white">
       {/* Desktop Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200 bg-white lg:flex print:hidden">
-        <div className="flex h-16 items-center gap-3 border-b border-slate-200 px-5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+        <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-3.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
             <MapPin className="h-5 w-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-base font-bold tracking-tight text-slate-900">
+              <span className="text-base font-bold leading-tight tracking-tight text-slate-900">
                 Aloca
               </span>
               <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600">
                 v{APP_VERSION}
               </span>
             </div>
-            <p className="text-[11px] text-slate-500">Equipamentos em Eventos</p>
+            <p className="text-[11px] leading-tight text-slate-500">
+              Equipamentos em Eventos
+            </p>
+            <p className="mt-0.5 text-[10px] font-medium leading-tight text-slate-400">
+              Praticum Software
+            </p>
           </div>
         </div>
 
