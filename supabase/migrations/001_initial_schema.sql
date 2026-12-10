@@ -110,13 +110,16 @@ create index if not exists idx_movement_logs_equipment on public.movement_logs (
 create index if not exists idx_movement_logs_created_at on public.movement_logs (created_at desc);
 create index if not exists idx_movement_logs_to_event on public.movement_logs (to_event_id);
 create index if not exists idx_movement_logs_from_event on public.movement_logs (from_event_id);
+create index if not exists idx_movement_logs_to_location on public.movement_logs (to_location_id);
+create index if not exists idx_movement_logs_from_location on public.movement_logs (from_location_id);
 
 -- ----------------------------------------------------------------------------
--- 6. Trigger para updated_at automático
+-- 6. Trigger para updated_at automático (com search_path fixo por segurança)
 -- ----------------------------------------------------------------------------
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = now();
@@ -140,9 +143,17 @@ create trigger trg_allocations_updated_at
   for each row execute function public.set_updated_at();
 
 -- ----------------------------------------------------------------------------
--- 7. Row Level Security (RLS)
--- Para uso inicial com equipe interna (autenticação futura pode restringir por org_id).
+-- 7. Permissões de Data API & Row Level Security (RLS)
+-- Para operação inicial sem login (quando adicionar Auth, restringir a TO authenticated).
 -- ----------------------------------------------------------------------------
+grant select, insert, update, delete on table
+  public.equipments,
+  public.events,
+  public.event_locations,
+  public.allocations,
+  public.movement_logs
+to anon, authenticated;
+
 alter table public.equipments enable row level security;
 alter table public.events enable row level security;
 alter table public.event_locations enable row level security;
@@ -150,16 +161,26 @@ alter table public.allocations enable row level security;
 alter table public.movement_logs enable row level security;
 
 drop policy if exists "aloca_full_access_equipments" on public.equipments;
-create policy "aloca_full_access_equipments" on public.equipments for all using (true) with check (true);
+create policy "aloca_full_access_equipments"
+  on public.equipments for all to anon, authenticated
+  using (true) with check (true);
 
 drop policy if exists "aloca_full_access_events" on public.events;
-create policy "aloca_full_access_events" on public.events for all using (true) with check (true);
+create policy "aloca_full_access_events"
+  on public.events for all to anon, authenticated
+  using (true) with check (true);
 
 drop policy if exists "aloca_full_access_event_locations" on public.event_locations;
-create policy "aloca_full_access_event_locations" on public.event_locations for all using (true) with check (true);
+create policy "aloca_full_access_event_locations"
+  on public.event_locations for all to anon, authenticated
+  using (true) with check (true);
 
 drop policy if exists "aloca_full_access_allocations" on public.allocations;
-create policy "aloca_full_access_allocations" on public.allocations for all using (true) with check (true);
+create policy "aloca_full_access_allocations"
+  on public.allocations for all to anon, authenticated
+  using (true) with check (true);
 
 drop policy if exists "aloca_full_access_movement_logs" on public.movement_logs;
-create policy "aloca_full_access_movement_logs" on public.movement_logs for all using (true) with check (true);
+create policy "aloca_full_access_movement_logs"
+  on public.movement_logs for all to anon, authenticated
+  using (true) with check (true);
