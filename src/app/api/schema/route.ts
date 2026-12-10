@@ -8,7 +8,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const dir = path.join(process.cwd(), "supabase", "migrations");
-  const files = ["001_initial_schema.sql", "002_multi_tenant_rbac_loans.sql"];
+  const files = [
+    "001_initial_schema.sql",
+    "002_multi_tenant_rbac_loans.sql",
+    "003_initial_admin_seed.sql",
+    "004_fix_private_rls_grants.sql",
+  ];
   const sql = files
     .map((f) => {
       const full = path.join(dir, f);

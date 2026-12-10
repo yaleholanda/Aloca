@@ -19,7 +19,7 @@ interface SessionContextValue {
   permissions: RolePermissions;
   switchCompany: (companyId: string) => Promise<void>;
   signOut: () => Promise<void>;
-  refreshSession: () => Promise<void>;
+  refreshSession: () => Promise<SessionContext | null>;
 }
 
 const DEFAULT_PERMS = getRolePermissions("operator");
@@ -29,7 +29,7 @@ const SessionReactContext = createContext<SessionContextValue>({
   permissions: DEFAULT_PERMS,
   switchCompany: async () => {},
   signOut: async () => {},
-  refreshSession: async () => {},
+  refreshSession: async () => null,
 });
 
 export function useSession() {
@@ -45,12 +45,36 @@ function OnboardingGate({
   session: SessionContext;
   onCreated: () => Promise<void>;
   onSignOut: () => Promise<void>;
-  onRetry: () => Promise<void>;
+  onRetry: () => Promise<SessionContext | null>;
 }) {
   const [name, setName] = useState("");
   const [document, setDocument] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [checkingInvite, setCheckingInvite] = useState(false);
+  const [inviteFeedback, setInviteFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  async function handleRetry() {
+    setCheckingInvite(true);
+    setInviteFeedback(null);
+    setError(null);
+    try {
+      const updated = await onRetry();
+      if (updated && !updated.needsOnboarding && updated.activeCompany) {
+        window.location.href = "/";
+        return;
+      }
+      setInviteFeedback(
+        `Nenhum convite ativo encontrado ainda para ${session.user.email}. Peça ao Administrador para cadastrar este e-mail em Usuários.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Erro ao verificar convite."
+      );
+    } finally {
+      setCheckingInvite(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -160,14 +184,23 @@ function OnboardingGate({
           </button>
         </form>
 
+        {inviteFeedback && (
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
+            {inviteFeedback}
+          </div>
+        )}
+
         <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-4">
           <button
             type="button"
-            onClick={onRetry}
+            onClick={handleRetry}
+            disabled={checkingInvite}
             className="btn-secondary text-xs"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Verificar Convite
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${checkingInvite ? "animate-spin" : ""}`}
+            />
+            {checkingInvite ? "Verificando..." : "Verificar Convite"}
           </button>
           <button
             type="button"
@@ -198,14 +231,16 @@ export function SessionProvider({
     setSession(initialSession);
   }, [initialSession]);
 
-  const refreshSession = useCallback(async () => {
+  const refreshSession = useCallback(async (): Promise<SessionContext | null> => {
     try {
       const next = await apiFetch<SessionContext>("/api/session");
       setSession(next);
       router.refresh();
+      return next;
     } catch {
       setSession(null);
       router.push("/login");
+      return null;
     }
   }, [router]);
 
@@ -243,7 +278,7 @@ export function SessionProvider({
             window.location.href = "/";
           }}
           onRetry={async () => {
-            await refreshSession();
+            return refreshSession();
           }}
           onSignOut={signOut}
         />
