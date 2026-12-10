@@ -1,5 +1,11 @@
 import type { UserRole } from "@/types/domain";
 
+export const SUPER_ADMIN_EMAIL = "yale.brasileiro@gmail.com";
+
+export function isSuperAdminEmail(email: string | null | undefined): boolean {
+  return (email ?? "").trim().toLowerCase() === SUPER_ADMIN_EMAIL;
+}
+
 export interface RolePermissions {
   canManageCompanies: boolean;
   canManageUsers: boolean;

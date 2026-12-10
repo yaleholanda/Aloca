@@ -1,12 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Pencil, Plus, ShieldAlert, Trash2, UserPlus } from "lucide-react";
+import { Crown, Pencil, Plus, ShieldAlert, Trash2, UserPlus } from "lucide-react";
 import { useSession } from "@/components/auth/SessionProvider";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
-import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/auth/permissions";
+import {
+  ROLE_DESCRIPTIONS,
+  ROLE_LABELS,
+  isSuperAdminEmail,
+} from "@/lib/auth/permissions";
 import { apiFetch } from "@/lib/http";
 import type { CompanyMember, MemberStatus, UserRole } from "@/types/domain";
 
@@ -188,66 +192,81 @@ export default function UsersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {members.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3.5">
-                      <p className="font-semibold text-slate-900">
-                        {m.full_name}
-                      </p>
-                      <p className="font-mono text-xs text-slate-500">
-                        {m.email}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <Badge
-                        variant={
-                          m.role === "admin"
-                            ? "indigo"
-                            : m.role === "supervisor"
-                              ? "sky"
-                              : "emerald"
-                        }
-                      >
-                        {ROLE_LABELS[m.role]}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <Badge
-                        variant={
-                          m.status === "active"
-                            ? "emerald"
-                            : m.status === "invited"
-                              ? "amber"
-                              : "rose"
-                        }
-                      >
-                        {STATUS_LABELS[m.status]}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <div className="flex justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(m)}
-                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                          title="Editar perfil"
+                {members.map((m) => {
+                  const isSuper = isSuperAdminEmail(m.email);
+                  return (
+                    <tr key={m.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-slate-900">
+                            {m.full_name}
+                          </p>
+                          {isSuper && (
+                            <Badge variant="amber">
+                              <Crown className="h-3 w-3" />
+                              Super
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="font-mono text-xs text-slate-500">
+                          {m.email}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <Badge
+                          variant={
+                            m.role === "admin"
+                              ? "indigo"
+                              : m.role === "supervisor"
+                                ? "sky"
+                                : "emerald"
+                          }
                         >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        {m.user_id !== session?.user.id && (
+                          {ROLE_LABELS[m.role]}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <Badge
+                          variant={
+                            m.status === "active"
+                              ? "emerald"
+                              : m.status === "invited"
+                                ? "amber"
+                                : "rose"
+                          }
+                        >
+                          {STATUS_LABELS[m.status]}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex justify-end gap-1">
                           <button
                             type="button"
-                            onClick={() => handleDelete(m)}
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
-                            title="Remover acesso"
+                            onClick={() => openEdit(m)}
+                            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                            title={
+                              isSuper
+                                ? "Editar nome (Usuário Super protegido)"
+                                : "Editar perfil"
+                            }
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <Pencil className="h-4 w-4" />
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          {!isSuper && m.user_id !== session?.user.id && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(m)}
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                              title="Remover acesso"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -296,6 +315,7 @@ export default function UsersPage() {
             </label>
             <select
               value={role}
+              disabled={Boolean(editing && isSuperAdminEmail(editing.email))}
               onChange={(e) => setRole(e.target.value as UserRole)}
               className="input-field"
             >
@@ -308,7 +328,9 @@ export default function UsersPage() {
               </option>
             </select>
             <p className="mt-1.5 text-[11px] text-slate-500">
-              {ROLE_DESCRIPTIONS[role]}
+              {editing && isSuperAdminEmail(editing.email)
+                ? "Usuário Super protegido: o nível de acesso não pode ser alterado."
+                : ROLE_DESCRIPTIONS[role]}
             </p>
           </div>
 
@@ -319,13 +341,21 @@ export default function UsersPage() {
               </label>
               <select
                 value={status}
+                disabled={isSuperAdminEmail(editing.email)}
                 onChange={(e) => setStatus(e.target.value as MemberStatus)}
                 className="input-field"
               >
                 <option value="active">Ativo</option>
                 <option value="invited">Aguardando 1º login</option>
-                <option value="inactive">Inativo (Bloqueado)</option>
+                {!isSuperAdminEmail(editing.email) && (
+                  <option value="inactive">Inativo (Bloqueado)</option>
+                )}
               </select>
+              {isSuperAdminEmail(editing.email) && (
+                <p className="mt-1 text-[11px] text-amber-700">
+                  Usuário Super não pode ser inativado nem excluído.
+                </p>
+              )}
             </div>
           )}
 

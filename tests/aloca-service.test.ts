@@ -420,4 +420,37 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     expect(stats.loaned_users_details[0].borrower_name).toBe("Técnico Externo");
     expect(stats.ceded_companies_details[0].borrower_name).toBe("Empresa Beta");
   });
+
+  it("protege o usuário Super (yale.brasileiro@gmail.com) contra exclusão, inativação e mudança de perfil", async () => {
+    const { adminA } = await setupMultiCompanyFixture();
+
+    const superUser = await adminA.createMember({
+      email: "yale.brasileiro@gmail.com",
+      full_name: "Yale Holanda",
+      role: "admin",
+    });
+
+    await expect(
+      adminA.updateMember(superUser.id, { role: "supervisor" })
+    ).rejects.toThrow(DomainError);
+
+    await expect(
+      adminA.updateMember(superUser.id, { role: "operator" })
+    ).rejects.toThrow(DomainError);
+
+    await expect(
+      adminA.updateMember(superUser.id, { status: "inactive" })
+    ).rejects.toThrow(DomainError);
+
+    await expect(adminA.deleteMember(superUser.id)).rejects.toThrow(
+      DomainError
+    );
+
+    // Editar apenas o nome continua permitido
+    const renamed = await adminA.updateMember(superUser.id, {
+      full_name: "Yale Holanda (Super)",
+    });
+    expect(renamed.full_name).toBe("Yale Holanda (Super)");
+    expect(renamed.role).toBe("admin");
+  });
 });

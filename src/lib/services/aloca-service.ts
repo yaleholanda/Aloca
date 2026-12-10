@@ -1,4 +1,4 @@
-import { getRolePermissions } from "@/lib/auth/permissions";
+import { getRolePermissions, isSuperAdminEmail } from "@/lib/auth/permissions";
 import { APP_VERSION } from "@/lib/format";
 import type { AlocaRepository } from "@/lib/repositories/types";
 import type {
@@ -159,6 +159,21 @@ export class AlocaService {
       throw new DomainError("Usuário não encontrado nesta empresa.", 404);
     }
 
+    if (isSuperAdminEmail(target.email)) {
+      if (patch.role && patch.role !== "admin") {
+        throw new DomainError(
+          "O nível de acesso do usuário Super (yale.brasileiro@gmail.com) não pode ser alterado.",
+          403
+        );
+      }
+      if (patch.status && patch.status === "inactive") {
+        throw new DomainError(
+          "O usuário Super (yale.brasileiro@gmail.com) não pode ser inativado.",
+          403
+        );
+      }
+    }
+
     const members = await this.repo.listMembers(this.actor.companyId);
     const activeAdmins = members.filter(
       (m) => m.role === "admin" && m.status === "active"
@@ -191,6 +206,12 @@ export class AlocaService {
     const target = await this.repo.getMemberById(id);
     if (!target || target.company_id !== this.actor.companyId) {
       throw new DomainError("Usuário não encontrado nesta empresa.", 404);
+    }
+    if (isSuperAdminEmail(target.email)) {
+      throw new DomainError(
+        "O usuário Super (yale.brasileiro@gmail.com) não pode ser excluído.",
+        403
+      );
     }
     if (target.user_id === this.actor.userId) {
       throw new DomainError("Você não pode remover o seu próprio acesso.", 409);

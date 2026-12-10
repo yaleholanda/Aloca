@@ -14,6 +14,7 @@ export async function GET() {
     "003_initial_admin_seed.sql",
     "004_fix_private_rls_grants.sql",
     "005_user_loans.sql",
+    "006_protect_super_admin.sql",
   ];
   const sql = files
     .map((f) => {
