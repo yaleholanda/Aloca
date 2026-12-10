@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArchiveX,
   ArrowLeftRight,
@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/Badge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useCachedQuery } from "@/lib/client-cache";
 import {
   ALLOCATION_STATUS_LABELS,
   EQUIPMENT_STATUS_LABELS,
@@ -48,9 +49,17 @@ export default function EquipmentsPage() {
   const toast = useToast();
   const isOperator = session?.activeRole === "operator";
 
-  const [equipments, setEquipments] = useState<EquipmentWithAvailability[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: eqRes,
+    loading,
+    error,
+    setError,
+    reload: load,
+  } = useCachedQuery<{ equipments: EquipmentWithAvailability[] }>(
+    "/api/equipments",
+    { errorMessage: "Erro ao carregar equipamentos." }
+  );
+  const equipments = useMemo(() => eqRes?.equipments ?? [], [eqRes]);
 
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -71,26 +80,6 @@ export default function EquipmentsPage() {
     eq: EquipmentWithAvailability;
   } | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res = await apiFetch<{ equipments: EquipmentWithAvailability[] }>(
-        "/api/equipments"
-      );
-      setEquipments(res.equipments);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao carregar equipamentos."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

@@ -11,6 +11,7 @@ import {
 } from "react";
 import { Building2, LogOut, MapPin, RefreshCw } from "lucide-react";
 import { getRolePermissions, type RolePermissions } from "@/lib/auth/permissions";
+import { clearClientCache } from "@/lib/client-cache";
 import { apiFetch } from "@/lib/http";
 import type { SessionContext } from "@/types/domain";
 
@@ -233,7 +234,7 @@ export function SessionProvider({
 
   const refreshSession = useCallback(async (): Promise<SessionContext | null> => {
     try {
-      const next = await apiFetch<SessionContext>("/api/session");
+      const next = await apiFetch<SessionContext>("/api/session?refresh=1");
       setSession(next);
       router.refresh();
       return next;
@@ -246,6 +247,7 @@ export function SessionProvider({
 
   const switchCompany = useCallback(
     async (companyId: string) => {
+      clearClientCache();
       await apiFetch("/api/session", {
         method: "POST",
         body: JSON.stringify({ company_id: companyId }),
@@ -257,6 +259,7 @@ export function SessionProvider({
   );
 
   const signOut = useCallback(async () => {
+    clearClientCache();
     await fetch("/api/session", { method: "DELETE" });
     setSession(null);
     router.push("/login");

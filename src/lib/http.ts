@@ -1,3 +1,5 @@
+import { invalidateClientCache } from "@/lib/client-cache";
+
 export async function apiFetch<T>(
   url: string,
   options?: RequestInit
@@ -14,5 +16,11 @@ export async function apiFetch<T>(
   if (!res.ok) {
     throw new Error(data.error || `Erro na requisição (${res.status})`);
   }
+
+  const method = (options?.method ?? "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD" && typeof window !== "undefined") {
+    invalidateClientCache();
+  }
+
   return data as T;
 }

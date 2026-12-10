@@ -1,9 +1,10 @@
-import { getSessionContext } from "@/lib/auth/session";
+import { getSessionContextWithClient } from "@/lib/auth/session";
 import { getRequestRepository } from "@/lib/repositories";
+import { SupabaseRepository } from "@/lib/repositories/supabase-repository";
 import { AlocaService, DomainError } from "./aloca-service";
 
 export async function getAlocaService(): Promise<AlocaService> {
-  const session = await getSessionContext();
+  const { session, supabase } = await getSessionContextWithClient();
 
   if (!session || !session.authenticated) {
     throw new DomainError("Sessão expirada. Faça login novamente.", 401);
@@ -16,7 +17,11 @@ export async function getAlocaService(): Promise<AlocaService> {
     );
   }
 
-  const repo = await getRequestRepository();
+  // Reuse the already initialized Supabase client from session resolution
+  const repo = supabase
+    ? new SupabaseRepository(supabase)
+    : await getRequestRepository();
+
   return new AlocaService(repo, {
     userId: session.user.id,
     email: session.user.email,

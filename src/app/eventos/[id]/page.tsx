@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -38,6 +38,7 @@ import { Badge } from "@/components/ui/Badge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useCachedQuery } from "@/lib/client-cache";
 import {
   EVENT_STATUS_LABELS,
   MOVEMENT_ACTION_LABELS,
@@ -72,9 +73,17 @@ export default function EventDetailPage() {
   const { permissions } = useSession();
   const toast = useToast();
 
-  const [event, setEvent] = useState<EventDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: eventRes,
+    loading,
+    error,
+    setError,
+    reload: load,
+  } = useCachedQuery<{ event: EventDetail }>(
+    eventId ? `/api/events/${eventId}` : null,
+    { errorMessage: "Erro ao carregar detalhes do evento." }
+  );
+  const event = eventRes?.event ?? null;
   const [activeTab, setActiveTab] = useState<
     "locations" | "reserved" | "scheduled" | "checkin" | "history"
   >("locations");
@@ -109,28 +118,6 @@ export default function EventDetailPage() {
     onRun: () => Promise<void>;
   } | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res = await apiFetch<{ event: EventDetail }>(
-        `/api/events/${eventId}`
-      );
-      setEvent(res.event);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Erro ao carregar detalhes do evento."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [eventId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const allocatedItems = useMemo(
     () => (event?.allocations ?? []).filter((a) => a.status === "allocated"),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CornerUpLeft,
   Plus,
@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/Badge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useCachedQuery } from "@/lib/client-cache";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { apiFetch } from "@/lib/http";
 import type { EnrichedEquipmentLoan } from "@/types/domain";
@@ -21,38 +22,25 @@ import type { EnrichedEquipmentLoan } from "@/types/domain";
 export default function UserLoansPage() {
   const { permissions } = useSession();
   const toast = useToast();
-  const [loans, setLoans] = useState<EnrichedEquipmentLoan[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: loansRes,
+    loading,
+    error,
+    setError,
+    reload: load,
+  } = useCachedQuery<{ loans: EnrichedEquipmentLoan[] }>("/api/loans", {
+    enabled: permissions.canLoanBetweenCompanies,
+    errorMessage: "Erro ao carregar empréstimos para usuários.",
+  });
+  const loans = useMemo(
+    () => (loansRes?.loans ?? []).filter((l) => l.borrower_type === "user"),
+    [loansRes]
+  );
   const [search, setSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [returnConfirm, setReturnConfirm] =
     useState<EnrichedEquipmentLoan | null>(null);
   const [returning, setReturning] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res = await apiFetch<{ loans: EnrichedEquipmentLoan[] }>("/api/loans");
-      setLoans(res.loans.filter((l) => l.borrower_type === "user"));
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Erro ao carregar empréstimos para usuários."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (permissions.canLoanBetweenCompanies) {
-      load();
-    } else {
-      setLoading(false);
-    }
-  }, [load, permissions.canLoanBetweenCompanies]);
 
   const filteredLoans = useMemo(() => {
     const q = search.trim().toLowerCase();

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -18,13 +18,13 @@ import { EquipmentFormModal } from "@/components/equipments/EquipmentFormModal";
 import { EventFormModal } from "@/components/events/EventFormModal";
 import { Badge } from "@/components/ui/Badge";
 import { useToast } from "@/components/ui/ToastProvider";
+import { prefetchUrl, useCachedQuery } from "@/lib/client-cache";
 import {
   EVENT_STATUS_LABELS,
   MOVEMENT_ACTION_LABELS,
   formatDate,
   formatDateTime,
 } from "@/lib/format";
-import { apiFetch } from "@/lib/http";
 import type { DashboardData, EventStatus, MovementAction } from "@/types/domain";
 
 function eventBadgeVariant(status: EventStatus) {
@@ -66,29 +66,12 @@ function actionBadgeVariant(action: MovementAction) {
 export default function DashboardPage() {
   const { session, permissions } = useSession();
   const toast = useToast();
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data, loading, error, reload: load } = useCachedQuery<DashboardData>(
+    "/api/dashboard",
+    { errorMessage: "Erro ao carregar dashboard." }
+  );
   const [eqModalOpen, setEqModalOpen] = useState(false);
   const [evModalOpen, setEvModalOpen] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res = await apiFetch<DashboardData>("/api/dashboard");
-      setData(res);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao carregar dashboard."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   return (
     <div className="space-y-6">
@@ -313,6 +296,8 @@ export default function DashboardPage() {
                 <Link
                   key={ev.id}
                   href={`/eventos/${ev.id}`}
+                  onMouseEnter={() => prefetchUrl(`/api/events/${ev.id}`)}
+                  onFocus={() => prefetchUrl(`/api/events/${ev.id}`)}
                   className="block rounded-xl border border-slate-200 p-4 transition hover:border-indigo-300 hover:bg-indigo-50/30"
                 >
                   <div className="flex items-start justify-between gap-2">

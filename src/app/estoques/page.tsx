@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   BookmarkCheck,
   Building2,
@@ -23,6 +23,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useCachedQuery } from "@/lib/client-cache";
 import { formatDate } from "@/lib/format";
 import { apiFetch } from "@/lib/http";
 import type { StockLocationWithStats } from "@/types/domain";
@@ -35,9 +36,20 @@ type DetailModalState = {
 export default function StockLocationsPage() {
   const { permissions } = useSession();
   const toast = useToast();
-  const [locations, setLocations] = useState<StockLocationWithStats[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: locRes,
+    loading,
+    error,
+    setError,
+    reload: load,
+  } = useCachedQuery<{ stock_locations: StockLocationWithStats[] }>(
+    "/api/stock-locations",
+    {
+      enabled: permissions.canManageStockLocations,
+      errorMessage: "Erro ao carregar locais de estoque.",
+    }
+  );
+  const locations = useMemo(() => locRes?.stock_locations ?? [], [locRes]);
   const [search, setSearch] = useState("");
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -51,32 +63,6 @@ export default function StockLocationsPage() {
   const [deleting, setDeleting] = useState(false);
 
   const [detailModal, setDetailModal] = useState<DetailModalState>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res = await apiFetch<{ stock_locations: StockLocationWithStats[] }>(
-        "/api/stock-locations"
-      );
-      setLocations(res.stock_locations);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Erro ao carregar locais de estoque."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (permissions.canManageStockLocations) {
-      load();
-    } else {
-      setLoading(false);
-    }
-  }, [load, permissions.canManageStockLocations]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

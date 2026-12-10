@@ -1,14 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-utils";
-import { ACTIVE_COMPANY_COOKIE, getSessionContext } from "@/lib/auth/session";
+import {
+  ACTIVE_COMPANY_COOKIE,
+  getSessionContext,
+  invalidateSessionCache,
+} from "@/lib/auth/session";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const session = await getSessionContext();
+    const forceRefresh = request.nextUrl.searchParams.get("refresh") === "1";
+    const session = await getSessionContext({ forceRefresh });
     if (!session) {
       return NextResponse.json({ authenticated: false }, { status: 401 });
     }
@@ -20,7 +25,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getSessionContext();
+    const session = await getSessionContext({ forceRefresh: true });
     if (!session || !session.authenticated) {
       return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
     }
@@ -42,6 +47,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    invalidateSessionCache(session.user.id);
+
     const response = NextResponse.json({ ok: true, company_id: companyId });
     response.cookies.set(ACTIVE_COMPANY_COOKIE, companyId, {
       httpOnly: true,
@@ -57,6 +64,7 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE() {
   try {
+    invalidateSessionCache();
     if (isSupabaseConfigured()) {
       const supabase = await createSupabaseServerClient();
       await supabase.auth.signOut();

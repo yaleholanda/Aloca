@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowRight,
   BookmarkCheck,
@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/Badge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/ToastProvider";
+import { prefetchUrl, useCachedQuery } from "@/lib/client-cache";
 import { EVENT_STATUS_LABELS, formatDateTime } from "@/lib/format";
 import { apiFetch } from "@/lib/http";
 import type { EventStatus, EventSummary } from "@/types/domain";
@@ -41,9 +42,16 @@ export default function EventsPage() {
   const router = useRouter();
   const { permissions } = useSession();
   const toast = useToast();
-  const [events, setEvents] = useState<EventSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: eventsRes,
+    loading,
+    error,
+    setError,
+    reload: load,
+  } = useCachedQuery<{ events: EventSummary[] }>("/api/events", {
+    errorMessage: "Erro ao carregar eventos.",
+  });
+  const events = useMemo(() => eventsRes?.events ?? [], [eventsRes]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | EventStatus>("all");
 
@@ -51,24 +59,6 @@ export default function EventsPage() {
   const [editing, setEditing] = useState<EventSummary | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EventSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res = await apiFetch<{ events: EventSummary[] }>("/api/events");
-      setEvents(res.events);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao carregar eventos."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -192,6 +182,7 @@ export default function EventsPage() {
           {filtered.map((ev) => (
             <div
               key={ev.id}
+              onMouseEnter={() => prefetchUrl(`/api/events/${ev.id}`)}
               className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs transition hover:border-indigo-200"
             >
               <div>

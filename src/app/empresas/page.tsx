@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowRightLeft,
   Building2,
@@ -15,6 +15,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useCachedQuery } from "@/lib/client-cache";
 import { formatDate } from "@/lib/format";
 import { apiFetch } from "@/lib/http";
 import type { Company } from "@/types/domain";
@@ -22,9 +23,17 @@ import type { Company } from "@/types/domain";
 export default function CompaniesPage() {
   const { session, permissions, switchCompany } = useSession();
   const toast = useToast();
-  const [companies, setCompanies] = useState<Company[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: compRes,
+    loading,
+    error,
+    setError,
+    reload: load,
+  } = useCachedQuery<{ companies: Company[] }>("/api/companies", {
+    enabled: permissions.canManageCompanies,
+    errorMessage: "Erro ao carregar empresas.",
+  });
+  const companies = useMemo(() => compRes?.companies ?? [], [compRes]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Company | null>(null);
@@ -33,28 +42,6 @@ export default function CompaniesPage() {
   const [submitting, setSubmitting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Company | null>(null);
   const [deleting, setDeleting] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res = await apiFetch<{ companies: Company[] }>("/api/companies");
-      setCompanies(res.companies);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao carregar empresas."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (permissions.canManageCompanies) {
-      load();
-    } else {
-      setLoading(false);
-    }
-  }, [load, permissions.canManageCompanies]);
 
   if (!permissions.canManageCompanies) {
     return (

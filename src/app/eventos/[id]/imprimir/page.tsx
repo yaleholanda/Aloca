@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowLeft,
   CalendarClock,
@@ -14,12 +14,12 @@ import {
   Square,
 } from "lucide-react";
 import { useSession } from "@/components/auth/SessionProvider";
+import { useCachedQuery } from "@/lib/client-cache";
 import {
   ALLOCATION_STATUS_LABELS,
   EVENT_STATUS_LABELS,
   formatDateTime,
 } from "@/lib/format";
-import { apiFetch } from "@/lib/http";
 import type { EventDetail } from "@/types/domain";
 
 export default function EventPrintPage() {
@@ -27,9 +27,15 @@ export default function EventPrintPage() {
   const eventId = params.id;
   const { session } = useSession();
 
-  const [event, setEvent] = useState<EventDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: eventRes,
+    loading,
+    error,
+  } = useCachedQuery<{ event: EventDetail }>(
+    eventId ? `/api/events/${eventId}` : null,
+    { errorMessage: "Erro ao carregar dados do evento." }
+  );
+  const event = eventRes?.event ?? null;
 
   // Print section toggles (hidden on paper)
   const [showSchedule, setShowSchedule] = useState(true);
@@ -37,26 +43,6 @@ export default function EventPrintPage() {
   const [showByLocation, setShowByLocation] = useState(true);
   const [showScheduledMoves, setShowScheduledMoves] = useState(true);
   const [showSignatures, setShowSignatures] = useState(true);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res = await apiFetch<{ event: EventDetail }>(
-        `/api/events/${eventId}`
-      );
-      setEvent(res.event);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao carregar dados do evento."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [eventId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const sortedAllocations = useMemo(() => {
     if (!event) return [];

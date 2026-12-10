@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-utils";
-import { ACTIVE_COMPANY_COOKIE, getSessionContext } from "@/lib/auth/session";
+import {
+  ACTIVE_COMPANY_COOKIE,
+  getSessionContext,
+  invalidateSessionCache,
+} from "@/lib/auth/session";
 import { getRequestRepository } from "@/lib/repositories";
 import { createCompanySchema } from "@/lib/validation";
 
@@ -24,6 +28,8 @@ export async function POST(request: NextRequest) {
       adminEmail: session.user.email,
       adminFullName: session.user.fullName,
     });
+
+    invalidateSessionCache(session.user.id);
 
     const response = NextResponse.json({ company }, { status: 201 });
     response.cookies.set(ACTIVE_COMPANY_COOKIE, company.id, {

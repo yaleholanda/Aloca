@@ -426,9 +426,8 @@ export class AlocaService {
   // Dashboard
   // ---------------------------------------------------------------------------
   async getDashboard(): Promise<DashboardData> {
-    const [company, equipments, events, locations, activeAllocs, activeLoans, recentLogs, allLogs, companies] =
+    const [equipments, events, locations, activeAllocs, activeLoans, allLogs, companies] =
       await Promise.all([
-        this.repo.getCompanyById(this.actor.companyId),
         this.repo.listEquipments(this.actor.companyId),
         this.repo.listEvents(this.actor.companyId),
         this.repo.listLocations(this.actor.companyId),
@@ -440,13 +439,12 @@ export class AlocaService {
           companyId: this.actor.companyId,
           status: "active",
         }),
-        this.repo.listMovementLogs({
-          companyId: this.actor.companyId,
-          limit: 12,
-        }),
         this.repo.listMovementLogs({ companyId: this.actor.companyId }),
         this.repo.listCompanies(),
       ]);
+
+    const company = companies.find((c) => c.id === this.actor.companyId) ?? null;
+    const recentLogs = allLogs.slice(0, 12);
 
     const ownEquipments = equipments.filter(
       (e) => e.company_id === this.actor.companyId
@@ -669,30 +667,122 @@ export class AlocaService {
     equipment: EquipmentWithAvailability;
     movements: EnrichedMovementLog[];
   }> {
-    const all = await this.listEquipmentsWithAvailability();
-    const equipment = all.find((e) => e.id === id);
-    if (!equipment) {
+    const [rawEquipment, activeAllocs, activeLoans, logs, events, locations, companies] =
+      await Promise.all([
+        this.repo.getEquipmentById(id),
+        this.repo.listAllocations({
+          companyId: this.actor.companyId,
+          equipmentId: id,
+          statuses: ["reserved", "allocated"],
+        }),
+        this.repo.listLoans({
+          companyId: this.actor.companyId,
+          equipmentId: id,
+          status: "active",
+        }),
+        this.repo.listMovementLogs({
+          companyId: this.actor.companyId,
+          equipmentId: id,
+        }),
+        this.repo.listEvents(this.actor.companyId),
+        this.repo.listLocations(this.actor.companyId),
+        this.repo.listCompanies(),
+      ]);
+
+    if (!rawEquipment) {
       throw new DomainError("Equipamento não encontrado.", 404);
     }
 
-    const [logs, events, locations, companies] = await Promise.all([
-      this.repo.listMovementLogs({
-        companyId: this.actor.companyId,
-        equipmentId: id,
+    const incomingLoans = activeLoans.filter(
+      (l) => l.borrower_company_id === this.actor.companyId
+    );
+    const isOwn = rawEquipment.company_id === this.actor.companyId;
+    if (!isOwn && incomingLoans.length === 0) {
+      throw new DomainError("Equipamento não encontrado.", 404);
+    }
+
+    const eventMap = new Map(events.map((e) => [e.id, e]));
+    const locationMap = new Map(locations.map((l) => [l.id, l]));
+    const companyMap = new Map(companies.map((c) => [c.id, c]));
+
+    const isBorrowed = !isOwn;
+    const borrowedQty = isBorrowed
+      ? incomingLoans.reduce((sum, l) => sum + l.quantity, 0)
+      : 0;
+    const outgoingLoans = !isBorrowed
+      ? activeLoans.filter((l) => l.owner_company_id === this.actor.companyId)
+      : [];
+    const loanedOutQty = outgoingLoans.reduce((sum, l) => sum + l.quantity, 0);
+    const reservedQty = activeAllocs
+      .filter((a) => a.status === "reserved")
+      .reduce((sum, a) => sum + a.quantity, 0);
+    const allocatedQty = activeAllocs
+      .filter((a) => a.status === "allocated")
+      .reduce((sum, a) => sum + a.quantity, 0);
+
+    const effectiveCapacity = isBorrowed ? borrowedQty : rawEquipment.total_quantity;
+    const availableQty =
+      rawEquipment.status === "available"
+        ? Math.max(0, effectiveCapacity - reservedQty - allocatedQty - loanedOutQty)
+        : 0;
+
+    if (
+      this.actor.role === "operator" &&
+      reservedQty === 0 &&
+      allocatedQty === 0
+    ) {
+      throw new DomainError("Equipamento não encontrado.", 404);
+    }
+
+    const equipment: EquipmentWithAvailability = {
+      ...rawEquipment,
+      is_borrowed: isBorrowed,
+      owner_company_name: isBorrowed
+        ? companyMap.get(rawEquipment.company_id)?.name ?? "Empresa Parceira"
+        : undefined,
+      borrowed_quantity: borrowedQty,
+      loaned_out_quantity: loanedOutQty,
+      reserved_quantity: reservedQty,
+      allocated_quantity: allocatedQty,
+      available_quantity: availableQty,
+      active_positions: activeAllocs.map((a) => {
+        const ev = eventMap.get(a.event_id);
+        const loc = locationMap.get(a.current_location_id);
+        return {
+          allocation_id: a.id,
+          event_id: a.event_id,
+          event_name: ev?.name ?? "Evento",
+          event_status: ev?.status ?? "planned",
+          location_id: a.current_location_id,
+          location_name: loc?.name ?? "Local",
+          quantity: a.quantity,
+          status: a.status,
+          allocated_at: a.allocated_at,
+        };
       }),
-      this.repo.listEvents(this.actor.companyId),
-      this.repo.listLocations(this.actor.companyId),
-      this.repo.listCompanies(),
-    ]);
+      active_loans_out: outgoingLoans.map((l) => ({
+        loan_id: l.id,
+        borrower_type: l.borrower_type,
+        borrower_company_id: l.borrower_company_id,
+        borrower_name:
+          l.borrower_type === "user"
+            ? l.borrower_user_name || "Usuário"
+            : (l.borrower_company_id
+                ? companyMap.get(l.borrower_company_id)?.name
+                : null) ?? "Empresa",
+        quantity: l.quantity,
+        expected_return_date: l.expected_return_date,
+      })),
+    };
 
     return {
       equipment,
       movements: this.enrichLogs(
         logs,
         new Map([[equipment.id, equipment]]),
-        new Map(events.map((e) => [e.id, e])),
-        new Map(locations.map((l) => [l.id, l])),
-        new Map(companies.map((c) => [c.id, c]))
+        eventMap,
+        locationMap,
+        companyMap
       ),
     };
   }
@@ -1331,13 +1421,7 @@ export class AlocaService {
   }
 
   async getEventDetail(id: string): Promise<EventDetail> {
-    const event = await this.repo.getEventById(id);
-    if (!event || event.company_id !== this.actor.companyId) {
-      throw new DomainError("Evento não encontrado nesta empresa.", 404);
-    }
-
     const [
-      locations,
       allEventAllocs,
       equipments,
       allEvents,
@@ -1346,7 +1430,6 @@ export class AlocaService {
       companies,
       scheduledMoves,
     ] = await Promise.all([
-      this.repo.listLocations(this.actor.companyId, id),
       this.repo.listAllocations({
         companyId: this.actor.companyId,
         eventId: id,
@@ -1364,6 +1447,13 @@ export class AlocaService {
         eventId: id,
       }),
     ]);
+
+    const event = allEvents.find((e) => e.id === id);
+    if (!event || event.company_id !== this.actor.companyId) {
+      throw new DomainError("Evento não encontrado nesta empresa.", 404);
+    }
+
+    const locations = allLocations.filter((l) => l.event_id === id);
 
     const equipmentMap = new Map(equipments.map((e) => [e.id, e]));
     const eventMap = new Map(allEvents.map((e) => [e.id, e]));

@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowLeftRight, ArrowRight, Download, Search } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { useCachedQuery } from "@/lib/client-cache";
 import {
   MOVEMENT_ACTION_LABELS,
   escapeCsvCell,
   formatDateTime,
 } from "@/lib/format";
-import { apiFetch } from "@/lib/http";
 import type { EnrichedMovementLog, MovementAction } from "@/types/domain";
 
 function actionVariant(action: MovementAction) {
@@ -36,33 +36,16 @@ function actionVariant(action: MovementAction) {
 }
 
 export default function MovementsPage() {
-  const [movements, setMovements] = useState<EnrichedMovementLog[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data: movRes, loading, error } = useCachedQuery<{
+    movements: EnrichedMovementLog[];
+  }>("/api/movements?limit=200", {
+    errorMessage: "Erro ao carregar movimentações.",
+  });
+  const movements = useMemo(() => movRes?.movements ?? [], [movRes]);
   const [search, setSearch] = useState("");
   const [actionFilter, setActionFilter] = useState<"all" | MovementAction>(
     "all"
   );
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res = await apiFetch<{ movements: EnrichedMovementLog[] }>(
-        "/api/movements"
-      );
-      setMovements(res.movements);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao carregar movimentações."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

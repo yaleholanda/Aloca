@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { Crown, Pencil, Plus, ShieldAlert, Trash2, UserPlus } from "lucide-react";
 import { useSession } from "@/components/auth/SessionProvider";
 import { Badge } from "@/components/ui/Badge";
@@ -13,6 +13,7 @@ import {
   ROLE_LABELS,
   isSuperAdminEmail,
 } from "@/lib/auth/permissions";
+import { useCachedQuery } from "@/lib/client-cache";
 import { apiFetch } from "@/lib/http";
 import type { CompanyMember, MemberStatus, UserRole } from "@/types/domain";
 
@@ -25,9 +26,17 @@ const STATUS_LABELS: Record<MemberStatus, string> = {
 export default function UsersPage() {
   const { session, permissions } = useSession();
   const toast = useToast();
-  const [members, setMembers] = useState<CompanyMember[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: membersRes,
+    loading,
+    error,
+    setError,
+    reload: load,
+  } = useCachedQuery<{ members: CompanyMember[] }>("/api/members", {
+    enabled: permissions.canManageUsers,
+    errorMessage: "Erro ao carregar usuários.",
+  });
+  const members = useMemo(() => membersRes?.members ?? [], [membersRes]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<CompanyMember | null>(null);
@@ -38,28 +47,6 @@ export default function UsersPage() {
   const [submitting, setSubmitting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<CompanyMember | null>(null);
   const [deleting, setDeleting] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res = await apiFetch<{ members: CompanyMember[] }>("/api/members");
-      setMembers(res.members);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao carregar usuários."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (permissions.canManageUsers) {
-      load();
-    } else {
-      setLoading(false);
-    }
-  }, [load, permissions.canManageUsers]);
 
   if (!permissions.canManageUsers) {
     return (

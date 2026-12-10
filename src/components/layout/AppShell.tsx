@@ -24,7 +24,20 @@ import {
 import { useSession } from "@/components/auth/SessionProvider";
 import { Badge } from "@/components/ui/Badge";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
+import { prefetchUrl } from "@/lib/client-cache";
 import { APP_VERSION } from "@/lib/format";
+
+const ROUTE_PREFETCH_API: Record<string, string> = {
+  "/": "/api/dashboard",
+  "/eventos": "/api/events",
+  "/equipamentos": "/api/equipments",
+  "/emprestimos": "/api/loans",
+  "/emprestimos-usuarios": "/api/loans",
+  "/movimentacoes": "/api/movements?limit=200",
+  "/estoques": "/api/stock-locations",
+  "/empresas": "/api/companies",
+  "/usuarios": "/api/members",
+};
 
 export function AppShell({
   storageMode,
@@ -309,6 +322,14 @@ export function AppShell({
                         <Link
                           key={item.href}
                           href={item.href}
+                          onMouseEnter={() => {
+                            const apiUrl = ROUTE_PREFETCH_API[item.href];
+                            if (apiUrl) prefetchUrl(apiUrl);
+                          }}
+                          onFocus={() => {
+                            const apiUrl = ROUTE_PREFETCH_API[item.href];
+                            if (apiUrl) prefetchUrl(apiUrl);
+                          }}
                           className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
                             active
                               ? "bg-indigo-50 text-indigo-700"
