@@ -3,318 +3,89 @@ import fs from "fs";
 import path from "path";
 import type {
   Allocation,
+  AllocationStatus,
+  Company,
+  CompanyMember,
   Equipment,
+  EquipmentLoan,
   EventLocation,
   EventRecord,
+  LoanStatus,
   MovementLog,
+  StockLocation,
 } from "@/types/domain";
 import type { AlocaRepository } from "./types";
 
 interface LocalStoreData {
+  companies: Company[];
+  company_members: CompanyMember[];
+  stock_locations: StockLocation[];
   equipments: Equipment[];
   events: EventRecord[];
   event_locations: EventLocation[];
   allocations: Allocation[];
+  equipment_loans: EquipmentLoan[];
   movement_logs: MovementLog[];
 }
 
-function createInitialSeedData(): LocalStoreData {
-  const now = new Date();
-  const iso = (offsetHours: number) =>
-    new Date(now.getTime() + offsetHours * 3600_000).toISOString();
-
-  const eq1Id = randomUUID();
-  const eq2Id = randomUUID();
-  const eq3Id = randomUUID();
-  const eq4Id = randomUUID();
-  const eq5Id = randomUUID();
-
-  const ev1Id = randomUUID();
-  const ev2Id = randomUUID();
-
-  const loc1A = randomUUID();
-  const loc1B = randomUUID();
-  const loc1C = randomUUID();
-  const loc2A = randomUUID();
-  const loc2B = randomUUID();
-
-  const alloc1 = randomUUID();
-  const alloc2 = randomUUID();
-  const alloc3 = randomUUID();
-  const alloc4 = randomUUID();
-
+function createEmptyStore(): LocalStoreData {
   return {
-    equipments: [
+    companies: [],
+    company_members: [],
+    stock_locations: [],
+    equipments: [],
+    events: [],
+    event_locations: [],
+    allocations: [],
+    equipment_loans: [],
+    movement_logs: [],
+  };
+}
+
+function createSeedStore(): LocalStoreData {
+  const now = new Date().toISOString();
+  const c1Id = "local-company-1";
+  const stock1Id = randomUUID();
+  return {
+    companies: [
       {
-        id: eq1Id,
-        code: "AUD-001",
-        name: "Mesa de Som Digital Yamaha TF5",
-        category: "Áudio",
-        tracking_type: "unique",
-        serial_number: "YMH-TF5-90841",
-        total_quantity: 1,
-        status: "available",
-        brand: "Yamaha",
-        model: "TF5",
-        base_location: "Galpão Central - Rack A1",
-        notes: "Acompanha case rígido e fonte redundante.",
-        created_at: iso(-72),
-        updated_at: iso(-2),
-      },
-      {
-        id: eq2Id,
-        code: "AUD-002",
-        name: "Caixa Ativa JBL PRX915",
-        category: "Áudio",
-        tracking_type: "unique",
-        serial_number: "JBL-915-44210",
-        total_quantity: 1,
-        status: "available",
-        brand: "JBL",
-        model: "PRX915",
-        base_location: "Galpão Central - Ala Áudio",
-        notes: null,
-        created_at: iso(-70),
-        updated_at: iso(-5),
-      },
-      {
-        id: eq3Id,
-        code: "CAB-XLR-10M",
-        name: "Cabo XLR Balanceado 10m",
-        category: "Cabos / Acessórios",
-        tracking_type: "bulk",
-        serial_number: null,
-        total_quantity: 30,
-        status: "available",
-        brand: "Santo Angelo",
-        model: "Ninja 10m",
-        base_location: "Galpão Central - Baú Cabos #2",
-        notes: "Lote conferido na revisão trimestral.",
-        created_at: iso(-65),
-        updated_at: iso(-1),
-      },
-      {
-        id: eq4Id,
-        code: "RAD-HT-01",
-        name: "Rádio Comunicador Motorola EP450",
-        category: "Comunicação / Rádio",
-        tracking_type: "bulk",
-        serial_number: null,
-        total_quantity: 16,
-        status: "available",
-        brand: "Motorola",
-        model: "EP450",
-        base_location: "Sala de TI - Carregador Múltiplo",
-        notes: "Entregar sempre com fone auricular e bateria reserva.",
-        created_at: iso(-60),
-        updated_at: iso(-3),
-      },
-      {
-        id: eq5Id,
-        code: "VID-LED-04",
-        name: "Projetor Laser Epson 7000 Lúmens",
-        category: "Vídeo / LED",
-        tracking_type: "unique",
-        serial_number: "EPS-L700-1129",
-        total_quantity: 1,
-        status: "maintenance",
-        brand: "Epson",
-        model: "EB-PU1007B",
-        base_location: "Bancada Técnica",
-        notes: "Limpeza preventiva do bloco óptico.",
-        created_at: iso(-50),
-        updated_at: iso(-10),
+        id: c1Id,
+        name: "Aloca Demo Produções",
+        document: "00.000.000/0001-00",
+        created_at: now,
+        updated_at: now,
       },
     ],
-    events: [
+    company_members: [
       {
-        id: ev1Id,
-        name: "Festival Conexão Tech 2026",
-        client_name: "Conexão Produções",
-        venue_name: "Centro de Convenções Sul",
-        start_date: iso(-12),
-        end_date: iso(48),
+        id: "local-member-1",
+        company_id: c1Id,
+        user_id: "local-admin",
+        email: "admin@aloca.local",
+        full_name: "Administrador Local",
+        role: "admin",
         status: "active",
-        notes: "Montagem concluída; operação em 3 setores simultâneos.",
-        created_at: iso(-48),
-        updated_at: iso(-12),
-      },
-      {
-        id: ev2Id,
-        name: "Fórum Corporativo Summit",
-        client_name: "Grupo Horizonte",
-        venue_name: "Hotel Grand Plaza",
-        start_date: iso(72),
-        end_date: iso(120),
-        status: "planned",
-        notes: "Check-in técnico previsto para véspera às 14h.",
-        created_at: iso(-24),
-        updated_at: iso(-24),
+        created_at: now,
+        updated_at: now,
       },
     ],
-    event_locations: [
+    stock_locations: [
       {
-        id: loc1A,
-        event_id: ev1Id,
-        name: "Base / Check-in do Evento",
-        description: "Doca de carga e conferência de entrada",
-        responsible_person: "Marina Costa",
-        created_at: iso(-48),
-      },
-      {
-        id: loc1B,
-        event_id: ev1Id,
-        name: "Palco Principal",
-        description: "Auditório central - House Mix e palco",
-        responsible_person: "Carlos Mendes",
-        created_at: iso(-48),
-      },
-      {
-        id: loc1C,
-        event_id: ev1Id,
-        name: "Backstage / Produção",
-        description: "Camarins e coordenação técnica",
-        responsible_person: "Rafael Lima",
-        created_at: iso(-48),
-      },
-      {
-        id: loc2A,
-        event_id: ev2Id,
-        name: "Base / Check-in do Evento",
-        description: "Recepção de equipamentos - Subsolo",
-        responsible_person: "Marina Costa",
-        created_at: iso(-24),
-      },
-      {
-        id: loc2B,
-        event_id: ev2Id,
-        name: "Plenária Principal",
-        description: "Salão Nobre - 2º andar",
-        responsible_person: "Carlos Mendes",
-        created_at: iso(-24),
+        id: stock1Id,
+        company_id: c1Id,
+        name: "Depósito Central",
+        address: "Galpão Principal",
+        description: "Estoque padrão da empresa",
+        created_at: now,
+        updated_at: now,
       },
     ],
-    allocations: [
-      {
-        id: alloc1,
-        equipment_id: eq1Id,
-        event_id: ev1Id,
-        current_location_id: loc1B,
-        quantity: 1,
-        status: "allocated",
-        assigned_by: "Carlos Mendes",
-        notes: "Instalada na House Mix",
-        allocated_at: iso(-10),
-        returned_at: null,
-        updated_at: iso(-4),
-      },
-      {
-        id: alloc2,
-        equipment_id: eq3Id,
-        event_id: ev1Id,
-        current_location_id: loc1B,
-        quantity: 12,
-        status: "allocated",
-        assigned_by: "Carlos Mendes",
-        notes: "Linhas de microfone e retorno de palco",
-        allocated_at: iso(-10),
-        returned_at: null,
-        updated_at: iso(-3),
-      },
-      {
-        id: alloc3,
-        equipment_id: eq3Id,
-        event_id: ev1Id,
-        current_location_id: loc1C,
-        quantity: 6,
-        status: "allocated",
-        assigned_by: "Rafael Lima",
-        notes: "Reserva técnica no backstage",
-        allocated_at: iso(-10),
-        returned_at: null,
-        updated_at: iso(-3),
-      },
-      {
-        id: alloc4,
-        equipment_id: eq4Id,
-        event_id: ev1Id,
-        current_location_id: loc1C,
-        quantity: 10,
-        status: "allocated",
-        assigned_by: "Marina Costa",
-        notes: "Equipe de produção e palco",
-        allocated_at: iso(-8),
-        returned_at: null,
-        updated_at: iso(-8),
-      },
-    ],
-    movement_logs: [
-      {
-        id: randomUUID(),
-        equipment_id: eq1Id,
-        action: "allocate",
-        quantity: 1,
-        from_event_id: null,
-        from_location_id: null,
-        to_event_id: ev1Id,
-        to_location_id: loc1A,
-        performed_by: "Marina Costa",
-        notes: "Check-in inicial na doca do evento",
-        created_at: iso(-10),
-      },
-      {
-        id: randomUUID(),
-        equipment_id: eq1Id,
-        action: "move_location",
-        quantity: 1,
-        from_event_id: ev1Id,
-        from_location_id: loc1A,
-        to_event_id: ev1Id,
-        to_location_id: loc1B,
-        performed_by: "Carlos Mendes",
-        notes: "Levada da doca para a House Mix do Palco Principal",
-        created_at: iso(-4),
-      },
-      {
-        id: randomUUID(),
-        equipment_id: eq3Id,
-        action: "allocate",
-        quantity: 18,
-        from_event_id: null,
-        from_location_id: null,
-        to_event_id: ev1Id,
-        to_location_id: loc1B,
-        performed_by: "Carlos Mendes",
-        notes: "Alocação de lote para montagem de áudio",
-        created_at: iso(-9),
-      },
-      {
-        id: randomUUID(),
-        equipment_id: eq3Id,
-        action: "move_location",
-        quantity: 6,
-        from_event_id: ev1Id,
-        from_location_id: loc1B,
-        to_event_id: ev1Id,
-        to_location_id: loc1C,
-        performed_by: "Rafael Lima",
-        notes: "Transferidos 6 cabos sobressalentes para o Backstage",
-        created_at: iso(-3),
-      },
-      {
-        id: randomUUID(),
-        equipment_id: eq4Id,
-        action: "allocate",
-        quantity: 10,
-        from_event_id: null,
-        from_location_id: null,
-        to_event_id: ev1Id,
-        to_location_id: loc1C,
-        performed_by: "Marina Costa",
-        notes: "Distribuição de rádios para coordenação",
-        created_at: iso(-8),
-      },
-    ],
+    equipments: [],
+    events: [],
+    event_locations: [],
+    allocations: [],
+    equipment_loans: [],
+    movement_logs: [],
   };
 }
 
@@ -326,37 +97,23 @@ export class LocalFileRepository implements AlocaRepository {
   constructor(options?: { filePath?: string | null; seed?: boolean }) {
     this.filePath =
       options?.filePath === undefined
-        ? path.join(process.cwd(), ".data", "aloca.json")
+        ? path.join(process.cwd(), ".data", "aloca-v2.json")
         : options.filePath;
 
     if (this.filePath === null) {
-      this.memoryStore = options?.seed
-        ? createInitialSeedData()
-        : {
-            equipments: [],
-            events: [],
-            event_locations: [],
-            allocations: [],
-            movement_logs: [],
-          };
+      this.memoryStore = options?.seed ? createSeedStore() : createEmptyStore();
     }
   }
 
   private readStore(): LocalStoreData {
-    if (this.filePath === null) {
-      return this.memoryStore!;
-    }
-
+    if (this.filePath === null) return this.memoryStore!;
     if (!fs.existsSync(this.filePath)) {
-      const dir = path.dirname(this.filePath);
-      fs.mkdirSync(dir, { recursive: true });
-      const initial = createInitialSeedData();
+      fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
+      const initial = createSeedStore();
       fs.writeFileSync(this.filePath, JSON.stringify(initial, null, 2), "utf-8");
       return initial;
     }
-
-    const raw = fs.readFileSync(this.filePath, "utf-8");
-    return JSON.parse(raw) as LocalStoreData;
+    return JSON.parse(fs.readFileSync(this.filePath, "utf-8")) as LocalStoreData;
   }
 
   private writeStore(data: LocalStoreData): void {
@@ -364,26 +121,225 @@ export class LocalFileRepository implements AlocaRepository {
       this.memoryStore = data;
       return;
     }
-    const dir = path.dirname(this.filePath);
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
     fs.writeFileSync(this.filePath, JSON.stringify(data, null, 2), "utf-8");
   }
 
-  // Equipments
-  async listEquipments(): Promise<Equipment[]> {
+  // Companies
+  async listCompanies(): Promise<Company[]> {
+    return [...this.readStore().companies].sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+  }
+
+  async getCompanyById(id: string): Promise<Company | null> {
+    return this.readStore().companies.find((c) => c.id === id) ?? null;
+  }
+
+  async createCompanyWithAdmin(data: {
+    name: string;
+    document?: string | null;
+    adminUserId: string;
+    adminEmail: string;
+    adminFullName: string;
+  }): Promise<Company> {
     const store = this.readStore();
-    return [...store.equipments].sort((a, b) => a.code.localeCompare(b.code));
+    const now = new Date().toISOString();
+    const company: Company = {
+      id: randomUUID(),
+      name: data.name.trim(),
+      document: data.document?.trim() || null,
+      created_at: now,
+      updated_at: now,
+    };
+    store.companies.push(company);
+    store.company_members.push({
+      id: randomUUID(),
+      company_id: company.id,
+      user_id: data.adminUserId,
+      email: data.adminEmail.toLowerCase(),
+      full_name: data.adminFullName,
+      role: "admin",
+      status: "active",
+      created_at: now,
+      updated_at: now,
+    });
+    store.stock_locations.push({
+      id: randomUUID(),
+      company_id: company.id,
+      name: "Depósito Central",
+      address: null,
+      description: "Local de estoque padrão da empresa",
+      created_at: now,
+      updated_at: now,
+    });
+    this.writeStore(store);
+    return company;
+  }
+
+  async updateCompany(
+    id: string,
+    patch: Partial<Omit<Company, "id" | "created_at" | "updated_at">>
+  ): Promise<Company> {
+    const store = this.readStore();
+    const idx = store.companies.findIndex((c) => c.id === id);
+    if (idx === -1) throw new Error("Empresa não encontrada.");
+    store.companies[idx] = {
+      ...store.companies[idx],
+      ...patch,
+      updated_at: new Date().toISOString(),
+    };
+    this.writeStore(store);
+    return store.companies[idx];
+  }
+
+  async deleteCompany(id: string): Promise<void> {
+    const store = this.readStore();
+    store.companies = store.companies.filter((c) => c.id !== id);
+    store.company_members = store.company_members.filter((m) => m.company_id !== id);
+    store.stock_locations = store.stock_locations.filter((s) => s.company_id !== id);
+    store.equipments = store.equipments.filter((e) => e.company_id !== id);
+    store.events = store.events.filter((e) => e.company_id !== id);
+    store.event_locations = store.event_locations.filter((l) => l.company_id !== id);
+    store.allocations = store.allocations.filter((a) => a.company_id !== id);
+    store.equipment_loans = store.equipment_loans.filter(
+      (l) => l.owner_company_id !== id && l.borrower_company_id !== id
+    );
+    store.movement_logs = store.movement_logs.filter((m) => m.company_id !== id);
+    this.writeStore(store);
+  }
+
+  // Company Members
+  async listMembers(companyId: string): Promise<CompanyMember[]> {
+    return this.readStore()
+      .company_members.filter((m) => m.company_id === companyId)
+      .sort((a, b) => a.full_name.localeCompare(b.full_name));
+  }
+
+  async getMemberById(id: string): Promise<CompanyMember | null> {
+    return this.readStore().company_members.find((m) => m.id === id) ?? null;
+  }
+
+  async createMember(
+    data: Omit<CompanyMember, "id" | "created_at" | "updated_at">
+  ): Promise<CompanyMember> {
+    const store = this.readStore();
+    const now = new Date().toISOString();
+    const member: CompanyMember = {
+      ...data,
+      id: randomUUID(),
+      created_at: now,
+      updated_at: now,
+    };
+    store.company_members.push(member);
+    this.writeStore(store);
+    return member;
+  }
+
+  async updateMember(
+    id: string,
+    patch: Partial<
+      Omit<CompanyMember, "id" | "company_id" | "created_at" | "updated_at">
+    >
+  ): Promise<CompanyMember> {
+    const store = this.readStore();
+    const idx = store.company_members.findIndex((m) => m.id === id);
+    if (idx === -1) throw new Error("Usuário não encontrado.");
+    store.company_members[idx] = {
+      ...store.company_members[idx],
+      ...patch,
+      updated_at: new Date().toISOString(),
+    };
+    this.writeStore(store);
+    return store.company_members[idx];
+  }
+
+  async deleteMember(id: string): Promise<void> {
+    const store = this.readStore();
+    store.company_members = store.company_members.filter((m) => m.id !== id);
+    this.writeStore(store);
+  }
+
+  // Stock Locations
+  async listStockLocations(companyId: string): Promise<StockLocation[]> {
+    return this.readStore()
+      .stock_locations.filter((s) => s.company_id === companyId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async getStockLocationById(id: string): Promise<StockLocation | null> {
+    return this.readStore().stock_locations.find((s) => s.id === id) ?? null;
+  }
+
+  async createStockLocation(
+    data: Omit<StockLocation, "id" | "created_at" | "updated_at">
+  ): Promise<StockLocation> {
+    const store = this.readStore();
+    const now = new Date().toISOString();
+    const loc: StockLocation = {
+      ...data,
+      id: randomUUID(),
+      created_at: now,
+      updated_at: now,
+    };
+    store.stock_locations.push(loc);
+    this.writeStore(store);
+    return loc;
+  }
+
+  async updateStockLocation(
+    id: string,
+    patch: Partial<
+      Omit<StockLocation, "id" | "company_id" | "created_at" | "updated_at">
+    >
+  ): Promise<StockLocation> {
+    const store = this.readStore();
+    const idx = store.stock_locations.findIndex((s) => s.id === id);
+    if (idx === -1) throw new Error("Local de estoque não encontrado.");
+    store.stock_locations[idx] = {
+      ...store.stock_locations[idx],
+      ...patch,
+      updated_at: new Date().toISOString(),
+    };
+    this.writeStore(store);
+    return store.stock_locations[idx];
+  }
+
+  async deleteStockLocation(id: string): Promise<void> {
+    const store = this.readStore();
+    store.stock_locations = store.stock_locations.filter((s) => s.id !== id);
+    store.equipments = store.equipments.map((e) =>
+      e.stock_location_id === id ? { ...e, stock_location_id: null } : e
+    );
+    this.writeStore(store);
+  }
+
+  // Equipments
+  async listEquipments(companyId: string): Promise<Equipment[]> {
+    const store = this.readStore();
+    const borrowedIds = new Set(
+      store.equipment_loans
+        .filter((l) => l.borrower_company_id === companyId && l.status === "active")
+        .map((l) => l.equipment_id)
+    );
+    return store.equipments
+      .filter((e) => e.company_id === companyId || borrowedIds.has(e.id))
+      .sort((a, b) => a.code.localeCompare(b.code));
   }
 
   async getEquipmentById(id: string): Promise<Equipment | null> {
     return this.readStore().equipments.find((e) => e.id === id) ?? null;
   }
 
-  async getEquipmentByCode(code: string): Promise<Equipment | null> {
-    const normalized = code.trim().toLowerCase();
+  async getEquipmentByCode(
+    companyId: string,
+    code: string
+  ): Promise<Equipment | null> {
+    const norm = code.trim().toLowerCase();
     return (
       this.readStore().equipments.find(
-        (e) => e.code.trim().toLowerCase() === normalized
+        (e) =>
+          e.company_id === companyId && e.code.trim().toLowerCase() === norm
       ) ?? null
     );
   }
@@ -409,16 +365,15 @@ export class LocalFileRepository implements AlocaRepository {
     patch: Partial<Omit<Equipment, "id" | "created_at" | "updated_at">>
   ): Promise<Equipment> {
     const store = this.readStore();
-    const index = store.equipments.findIndex((e) => e.id === id);
-    if (index === -1) throw new Error("Equipamento não encontrado.");
-    const updated: Equipment = {
-      ...store.equipments[index],
+    const idx = store.equipments.findIndex((e) => e.id === id);
+    if (idx === -1) throw new Error("Equipamento não encontrado.");
+    store.equipments[idx] = {
+      ...store.equipments[idx],
       ...patch,
       updated_at: new Date().toISOString(),
     };
-    store.equipments[index] = updated;
     this.writeStore(store);
-    return updated;
+    return store.equipments[idx];
   }
 
   async deleteEquipment(id: string): Promise<void> {
@@ -429,12 +384,116 @@ export class LocalFileRepository implements AlocaRepository {
     this.writeStore(store);
   }
 
-  // Events
-  async listEvents(): Promise<EventRecord[]> {
+  async transferEquipmentBetweenCompanies(input: {
+    equipmentId: string;
+    toCompanyId: string;
+    quantity: number;
+    performedBy: string;
+    notes?: string | null;
+  }): Promise<string> {
     const store = this.readStore();
-    return [...store.events].sort(
-      (a, b) => new Date(b.start_date).getTime() - new Date(a.start_date).getTime()
+    const idx = store.equipments.findIndex((e) => e.id === input.equipmentId);
+    if (idx === -1) throw new Error("Equipamento não encontrado.");
+    const eq = store.equipments[idx];
+    const now = new Date().toISOString();
+    const destStock = store.stock_locations.find(
+      (s) => s.company_id === input.toCompanyId
     );
+    const fromCompanyId = eq.company_id;
+    let targetId = eq.id;
+
+    if (eq.tracking_type === "unique" || input.quantity === eq.total_quantity) {
+      const hasDup = store.equipments.some(
+        (e) =>
+          e.company_id === input.toCompanyId &&
+          e.code.toLowerCase() === eq.code.toLowerCase()
+      );
+      store.equipments[idx] = {
+        ...eq,
+        company_id: input.toCompanyId,
+        code: hasDup ? `${eq.code}-TR-${randomUUID().slice(0, 4).toUpperCase()}` : eq.code,
+        stock_location_id: destStock?.id ?? null,
+        base_location: destStock?.name ?? "Depósito Central",
+        updated_at: now,
+      };
+    } else {
+      store.equipments[idx] = {
+        ...eq,
+        total_quantity: eq.total_quantity - input.quantity,
+        updated_at: now,
+      };
+      const existingDest = store.equipments.find(
+        (e) =>
+          e.company_id === input.toCompanyId &&
+          e.tracking_type === "bulk" &&
+          e.code.toLowerCase() === eq.code.toLowerCase()
+      );
+      if (existingDest) {
+        existingDest.total_quantity += input.quantity;
+        existingDest.updated_at = now;
+        targetId = existingDest.id;
+      } else {
+        targetId = randomUUID();
+        store.equipments.push({
+          ...eq,
+          id: targetId,
+          company_id: input.toCompanyId,
+          stock_location_id: destStock?.id ?? null,
+          base_location: destStock?.name ?? "Depósito Central",
+          total_quantity: input.quantity,
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    }
+
+    store.movement_logs.push(
+      {
+        id: randomUUID(),
+        company_id: fromCompanyId,
+        equipment_id: eq.id,
+        action: "transfer_company",
+        quantity: input.quantity,
+        from_company_id: fromCompanyId,
+        to_company_id: input.toCompanyId,
+        from_event_id: null,
+        from_location_id: null,
+        to_event_id: null,
+        to_location_id: null,
+        performed_by: input.performedBy,
+        notes: input.notes ?? null,
+        created_at: now,
+      },
+      {
+        id: randomUUID(),
+        company_id: input.toCompanyId,
+        equipment_id: targetId,
+        action: "transfer_company",
+        quantity: input.quantity,
+        from_company_id: fromCompanyId,
+        to_company_id: input.toCompanyId,
+        from_event_id: null,
+        from_location_id: null,
+        to_event_id: null,
+        to_location_id: null,
+        performed_by: input.performedBy,
+        notes: input.notes ?? null,
+        created_at: now,
+      }
+    );
+
+    this.writeStore(store);
+    return targetId;
+  }
+
+  // Events
+  async listEvents(companyId: string): Promise<EventRecord[]> {
+    return this.readStore()
+      .events.filter((e) => e.company_id === companyId)
+      .sort(
+        (a, b) =>
+          new Date(b.start_date).getTime() - new Date(a.start_date).getTime()
+      );
   }
 
   async getEventById(id: string): Promise<EventRecord | null> {
@@ -446,63 +505,53 @@ export class LocalFileRepository implements AlocaRepository {
   ): Promise<EventRecord> {
     const store = this.readStore();
     const now = new Date().toISOString();
-    const event: EventRecord = {
+    const ev: EventRecord = {
       ...data,
       id: randomUUID(),
       created_at: now,
       updated_at: now,
     };
-    store.events.push(event);
+    store.events.push(ev);
     this.writeStore(store);
-    return event;
+    return ev;
   }
 
   async updateEvent(
     id: string,
-    patch: Partial<Omit<EventRecord, "id" | "created_at" | "updated_at">>
+    patch: Partial<
+      Omit<EventRecord, "id" | "company_id" | "created_at" | "updated_at">
+    >
   ): Promise<EventRecord> {
     const store = this.readStore();
-    const index = store.events.findIndex((e) => e.id === id);
-    if (index === -1) throw new Error("Evento não encontrado.");
-    const updated: EventRecord = {
-      ...store.events[index],
+    const idx = store.events.findIndex((e) => e.id === id);
+    if (idx === -1) throw new Error("Evento não encontrado.");
+    store.events[idx] = {
+      ...store.events[idx],
       ...patch,
       updated_at: new Date().toISOString(),
     };
-    store.events[index] = updated;
     this.writeStore(store);
-    return updated;
+    return store.events[idx];
   }
 
   async deleteEvent(id: string): Promise<void> {
     const store = this.readStore();
-    const locIds = new Set(
-      store.event_locations.filter((l) => l.event_id === id).map((l) => l.id)
-    );
     store.events = store.events.filter((e) => e.id !== id);
     store.event_locations = store.event_locations.filter((l) => l.event_id !== id);
     store.allocations = store.allocations.filter((a) => a.event_id !== id);
-    store.movement_logs = store.movement_logs.map((m) => ({
-      ...m,
-      from_event_id: m.from_event_id === id ? null : m.from_event_id,
-      to_event_id: m.to_event_id === id ? null : m.to_event_id,
-      from_location_id:
-        m.from_location_id && locIds.has(m.from_location_id)
-          ? null
-          : m.from_location_id,
-      to_location_id:
-        m.to_location_id && locIds.has(m.to_location_id) ? null : m.to_location_id,
-    }));
     this.writeStore(store);
   }
 
   // Event Locations
-  async listLocations(eventId?: string): Promise<EventLocation[]> {
-    const store = this.readStore();
-    const items = eventId
-      ? store.event_locations.filter((l) => l.event_id === eventId)
-      : store.event_locations;
-    return [...items].sort((a, b) => a.name.localeCompare(b.name));
+  async listLocations(
+    companyId: string,
+    eventId?: string
+  ): Promise<EventLocation[]> {
+    return this.readStore()
+      .event_locations.filter(
+        (l) => l.company_id === companyId && (!eventId || l.event_id === eventId)
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   async getLocationById(id: string): Promise<EventLocation | null> {
@@ -513,62 +562,63 @@ export class LocalFileRepository implements AlocaRepository {
     data: Omit<EventLocation, "id" | "created_at">
   ): Promise<EventLocation> {
     const store = this.readStore();
-    const location: EventLocation = {
+    const loc: EventLocation = {
       ...data,
       id: randomUUID(),
       created_at: new Date().toISOString(),
     };
-    store.event_locations.push(location);
+    store.event_locations.push(loc);
     this.writeStore(store);
-    return location;
+    return loc;
   }
 
   async updateLocation(
     id: string,
-    patch: Partial<Omit<EventLocation, "id" | "event_id" | "created_at">>
+    patch: Partial<
+      Omit<EventLocation, "id" | "company_id" | "event_id" | "created_at">
+    >
   ): Promise<EventLocation> {
     const store = this.readStore();
-    const index = store.event_locations.findIndex((l) => l.id === id);
-    if (index === -1) throw new Error("Local não encontrado.");
-    const updated: EventLocation = {
-      ...store.event_locations[index],
-      ...patch,
-    };
-    store.event_locations[index] = updated;
+    const idx = store.event_locations.findIndex((l) => l.id === id);
+    if (idx === -1) throw new Error("Local não encontrado.");
+    store.event_locations[idx] = { ...store.event_locations[idx], ...patch };
     this.writeStore(store);
-    return updated;
+    return store.event_locations[idx];
   }
 
   async deleteLocation(id: string): Promise<void> {
     const store = this.readStore();
     store.event_locations = store.event_locations.filter((l) => l.id !== id);
-    store.movement_logs = store.movement_logs.map((m) => ({
-      ...m,
-      from_location_id: m.from_location_id === id ? null : m.from_location_id,
-      to_location_id: m.to_location_id === id ? null : m.to_location_id,
-    }));
     this.writeStore(store);
   }
 
   // Allocations
-  async listAllocations(filters?: {
+  async listAllocations(filters: {
+    companyId: string;
     eventId?: string;
     equipmentId?: string;
-    status?: "allocated" | "returned";
+    statuses?: AllocationStatus[];
   }): Promise<Allocation[]> {
-    let items = [...this.readStore().allocations];
-    if (filters?.eventId) {
-      items = items.filter((a) => a.event_id === filters.eventId);
-    }
-    if (filters?.equipmentId) {
-      items = items.filter((a) => a.equipment_id === filters.equipmentId);
-    }
-    if (filters?.status) {
-      items = items.filter((a) => a.status === filters.status);
-    }
-    return items.sort(
-      (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
-    );
+    return this.readStore()
+      .allocations.filter((a) => {
+        if (a.company_id !== filters.companyId) return false;
+        if (filters.eventId && a.event_id !== filters.eventId) return false;
+        if (filters.equipmentId && a.equipment_id !== filters.equipmentId) {
+          return false;
+        }
+        if (
+          filters.statuses &&
+          filters.statuses.length > 0 &&
+          !filters.statuses.includes(a.status)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+      );
   }
 
   async getAllocationById(id: string): Promise<Allocation | null> {
@@ -580,32 +630,33 @@ export class LocalFileRepository implements AlocaRepository {
   ): Promise<Allocation> {
     const store = this.readStore();
     const now = new Date().toISOString();
-    const allocation: Allocation = {
+    const alloc: Allocation = {
       ...data,
       id: randomUUID(),
       allocated_at: now,
       updated_at: now,
     };
-    store.allocations.push(allocation);
+    store.allocations.push(alloc);
     this.writeStore(store);
-    return allocation;
+    return alloc;
   }
 
   async updateAllocation(
     id: string,
-    patch: Partial<Omit<Allocation, "id" | "allocated_at" | "updated_at">>
+    patch: Partial<
+      Omit<Allocation, "id" | "company_id" | "allocated_at" | "updated_at">
+    >
   ): Promise<Allocation> {
     const store = this.readStore();
-    const index = store.allocations.findIndex((a) => a.id === id);
-    if (index === -1) throw new Error("Alocação não encontrada.");
-    const updated: Allocation = {
-      ...store.allocations[index],
+    const idx = store.allocations.findIndex((a) => a.id === id);
+    if (idx === -1) throw new Error("Alocação não encontrada.");
+    store.allocations[idx] = {
+      ...store.allocations[idx],
       ...patch,
       updated_at: new Date().toISOString(),
     };
-    store.allocations[index] = updated;
     this.writeStore(store);
-    return updated;
+    return store.allocations[idx];
   }
 
   async deleteAllocation(id: string): Promise<void> {
@@ -614,25 +665,92 @@ export class LocalFileRepository implements AlocaRepository {
     this.writeStore(store);
   }
 
+  // Loans
+  async listLoans(filters: {
+    companyId: string;
+    equipmentId?: string;
+    status?: LoanStatus;
+  }): Promise<EquipmentLoan[]> {
+    return this.readStore()
+      .equipment_loans.filter((l) => {
+        if (
+          l.owner_company_id !== filters.companyId &&
+          l.borrower_company_id !== filters.companyId
+        ) {
+          return false;
+        }
+        if (filters.equipmentId && l.equipment_id !== filters.equipmentId) {
+          return false;
+        }
+        if (filters.status && l.status !== filters.status) return false;
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+  }
+
+  async getLoanById(id: string): Promise<EquipmentLoan | null> {
+    return this.readStore().equipment_loans.find((l) => l.id === id) ?? null;
+  }
+
+  async createLoan(
+    data: Omit<EquipmentLoan, "id" | "created_at" | "updated_at">
+  ): Promise<EquipmentLoan> {
+    const store = this.readStore();
+    const now = new Date().toISOString();
+    const loan: EquipmentLoan = {
+      ...data,
+      id: randomUUID(),
+      created_at: now,
+      updated_at: now,
+    };
+    store.equipment_loans.push(loan);
+    this.writeStore(store);
+    return loan;
+  }
+
+  async updateLoan(
+    id: string,
+    patch: Partial<Omit<EquipmentLoan, "id" | "created_at" | "updated_at">>
+  ): Promise<EquipmentLoan> {
+    const store = this.readStore();
+    const idx = store.equipment_loans.findIndex((l) => l.id === id);
+    if (idx === -1) throw new Error("Empréstimo não encontrado.");
+    store.equipment_loans[idx] = {
+      ...store.equipment_loans[idx],
+      ...patch,
+      updated_at: new Date().toISOString(),
+    };
+    this.writeStore(store);
+    return store.equipment_loans[idx];
+  }
+
   // Movement Logs
-  async listMovementLogs(filters?: {
+  async listMovementLogs(filters: {
+    companyId: string;
     equipmentId?: string;
     eventId?: string;
     limit?: number;
   }): Promise<MovementLog[]> {
-    let items = [...this.readStore().movement_logs];
-    if (filters?.equipmentId) {
+    let items = this.readStore().movement_logs.filter(
+      (m) => m.company_id === filters.companyId
+    );
+    if (filters.equipmentId) {
       items = items.filter((m) => m.equipment_id === filters.equipmentId);
     }
-    if (filters?.eventId) {
+    if (filters.eventId) {
       items = items.filter(
-        (m) => m.from_event_id === filters.eventId || m.to_event_id === filters.eventId
+        (m) =>
+          m.from_event_id === filters.eventId || m.to_event_id === filters.eventId
       );
     }
     items.sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      (a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
-    if (filters?.limit && filters.limit > 0) {
+    if (filters.limit && filters.limit > 0) {
       items = items.slice(0, filters.limit);
     }
     return items;

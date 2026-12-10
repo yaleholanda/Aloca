@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSession } from "@/components/auth/SessionProvider";
 import { Modal } from "@/components/ui/Modal";
 import { apiFetch } from "@/lib/http";
 import {
   EQUIPMENT_CATEGORIES,
   type EquipmentStatus,
   type EquipmentWithAvailability,
+  type StockLocation,
   type TrackingType,
 } from "@/types/domain";
 
@@ -21,8 +23,10 @@ export function EquipmentFormModal({
   equipment?: EquipmentWithAvailability | null;
   onSaved: () => void;
 }) {
+  const { permissions } = useSession();
   const isEditing = Boolean(equipment);
 
+  const [stockLocations, setStockLocations] = useState<StockLocation[]>([]);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [category, setCategory] = useState<string>(EQUIPMENT_CATEGORIES[0]);
@@ -32,6 +36,7 @@ export function EquipmentFormModal({
   const [status, setStatus] = useState<EquipmentStatus>("available");
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
+  const [stockLocationId, setStockLocationId] = useState("");
   const [baseLocation, setBaseLocation] = useState("Depósito Central");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -40,6 +45,17 @@ export function EquipmentFormModal({
   useEffect(() => {
     if (!open) return;
     setError(null);
+
+    apiFetch<{ stock_locations: StockLocation[] }>("/api/stock-locations")
+      .then((res) => {
+        setStockLocations(res.stock_locations);
+        if (!equipment && res.stock_locations[0]) {
+          setStockLocationId(res.stock_locations[0].id);
+          setBaseLocation(res.stock_locations[0].name);
+        }
+      })
+      .catch(() => setStockLocations([]));
+
     if (equipment) {
       setCode(equipment.code);
       setName(equipment.name);
@@ -50,6 +66,7 @@ export function EquipmentFormModal({
       setStatus(equipment.status);
       setBrand(equipment.brand ?? "");
       setModel(equipment.model ?? "");
+      setStockLocationId(equipment.stock_location_id ?? "");
       setBaseLocation(equipment.base_location);
       setNotes(equipment.notes ?? "");
     } else {
@@ -62,6 +79,7 @@ export function EquipmentFormModal({
       setStatus("available");
       setBrand("");
       setModel("");
+      setStockLocationId("");
       setBaseLocation("Depósito Central");
       setNotes("");
     }
@@ -73,17 +91,21 @@ export function EquipmentFormModal({
     setError(null);
 
     try {
+      const selectedStock = stockLocations.find((s) => s.id === stockLocationId);
       const payload = {
         code: code.trim(),
         name: name.trim(),
         category,
         tracking_type: trackingType,
-        serial_number: trackingType === "unique" ? serialNumber.trim() || null : null,
+        serial_number:
+          trackingType === "unique" ? serialNumber.trim() || null : null,
         total_quantity: trackingType === "unique" ? 1 : Number(totalQuantity),
         status,
         brand: brand.trim() || null,
         model: model.trim() || null,
-        base_location: baseLocation.trim() || "Depósito Central",
+        stock_location_id: stockLocationId || null,
+        base_location:
+          selectedStock?.name || baseLocation.trim() || "Depósito Central",
         notes: notes.trim() || null,
       };
 
@@ -102,7 +124,9 @@ export function EquipmentFormModal({
       onSaved();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao salvar equipamento.");
+      setError(
+        err instanceof Error ? err.message : "Erro ao salvar equipamento."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -123,7 +147,6 @@ export function EquipmentFormModal({
           </div>
         )}
 
-        {/* Tracking type selector */}
         <div>
           <label className="mb-1.5 block text-xs font-medium text-slate-700">
             Tipo de Controle
@@ -283,22 +306,47 @@ export function EquipmentFormModal({
             >
               <option value="available">Operacional</option>
               <option value="maintenance">Em Manutenção</option>
-              <option value="retired">Baixado / Inativo</option>
+              {(permissions.canRetireEquipment ||
+                equipment?.status === "retired") && (
+                <option value="retired">Baixado (Apenas Admin)</option>
+              )}
             </select>
           </div>
         </div>
 
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-700">
-            Localização Base (Depósito)
+            Local de Estoque (Base)
           </label>
-          <input
-            type="text"
-            placeholder="Ex: Galpão Central - Rack A2"
-            value={baseLocation}
-            onChange={(e) => setBaseLocation(e.target.value)}
-            className="input-field"
-          />
+          {stockLocations.length > 0 ? (
+            <select
+              value={stockLocationId}
+              onChange={(e) => {
+                setStockLocationId(e.target.value);
+                const found = stockLocations.find(
+                  (s) => s.id === e.target.value
+                );
+                if (found) setBaseLocation(found.name);
+              }}
+              className="input-field"
+            >
+              <option value="">Selecionar local de estoque...</option>
+              {stockLocations.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                  {s.address ? ` — ${s.address}` : ""}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              type="text"
+              placeholder="Ex: Depósito Central"
+              value={baseLocation}
+              onChange={(e) => setBaseLocation(e.target.value)}
+              className="input-field"
+            />
+          )}
         </div>
 
         <div>

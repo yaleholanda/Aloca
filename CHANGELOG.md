@@ -4,17 +4,22 @@ Todas as alterações relevantes do **Aloca** são documentadas neste arquivo.
 
 Este projeto segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Semantic Versioning (SemVer)](https://semver.org/lang/pt-BR/).
 
+## [0.2.0] - 2026-12-10
+
+### Adicionado
+- **Autenticação Google (Google Workspace) e E-mail/Senha** via `@supabase/ssr` com middleware de sessão, callback `/auth/callback` e ativação automática de convites por e-mail.
+- **Arquitetura Multi-Empresa (Multi-Tenant)** com isolamento estrito por empresa no aplicativo e nas políticas **RLS do PostgreSQL** (`supabase/migrations/002_multi_tenant_rbac_loans.sql`).
+- **Perfis de Acesso (RBAC)**:
+  - **Administrador**: controle total (empresas, usuários, locais de estoque, baixas patrimoniais, exclusões, eventos, equipamentos, reservas, alocações, empréstimos, transferências entre empresas e conferência pós-evento).
+  - **Supervisor**: cadastra eventos e equipamentos, reserva, aloca, movimenta entre locais, transfere e empresta entre empresas e realiza conferência pós-evento (sem exclusões, baixas, usuários, empresas ou locais de estoque).
+  - **Operador**: visualiza itens reservados/alocados da sua empresa e executa conferência/recolhimento pós-evento.
+- **Módulos de Gestão**: páginas dedicadas para **Empresas** (`/empresas`), **Locais de Estoque** (`/estoques`), **Usuários e Perfis** (`/usuarios`) e **Empréstimos entre Empresas** (`/emprestimos`).
+- **Reservas e Conferência Pós-Evento**: ciclo completo `Reservado` → `Alocado` → `Conferido / Recolhido` (com registro de condição física: *OK*, *Avariado / Manutenção* ou *Faltando acessórios*).
+- **Transferência Definitiva e Empréstimos entre Empresas**: suporte a transferência de propriedade (item único ou lote parcial) e empréstimo temporário com uso permitido na empresa tomadora até a devolução.
+- **Onboarding do Primeiro Acesso**: criação guiada da primeira empresa com perfil Administrador automático.
+
 ## [0.1.0] - 2026-12-09
 
 ### Adicionado
-- **Arquitetura Full-Stack Responsiva** em Next.js 15 (App Router), React 19, TypeScript e Tailwind CSS, otimizada para uso em desktop e celular em campo.
-- **Inventário Híbrido de Equipamentos**: suporte a itens únicos (código/patrimônio e nº de série) e itens em lote/quantidade (ex: cabos, rádios), com controle de status operacional (`available`, `maintenance`, `retired`) e histórico individual.
-- **Gestão de Eventos e Locais Internos**: criação de eventos com múltiplos locais/setores (ex: Base/Check-in, Palco Principal, Backstage, Sala VIP) e visão dedicada de **Mapa por Local**.
-- **Rastreamento Multi-Local e Transferência entre Eventos**:
-  - Alocação de equipamentos disponíveis ao evento com validação de estoque e detecção de conflitos.
-  - Movimentação de equipamentos entre vários locais dentro do mesmo evento (inclusive com divisão/consolidação parcial de lotes).
-  - Transferência direta de equipamentos entre eventos distintos.
-  - Devolução total ou parcial ao depósito base.
-- **Auditoria Imutável (`movement_logs`)**: histórico completo com data/hora, trajeto origem → destino, responsável, observações e exportação CSV.
-- **Persistência em Nuvem (Supabase / PostgreSQL)** com schema SQL versionado em `supabase/migrations/001_initial_schema.sql` e fallback local automático (`.data/aloca.json`) enquanto as credenciais não estiverem configuradas.
-- **Suíte de Testes Automatizados** (Vitest) cobrindo regras de negócio de alocação, conflitos, split de lote, transferências e integridade operacional.
+- **Arquitetura Full-Stack Responsiva** em Next.js 15 (App Router), React 19, TypeScript e Tailwind CSS.
+- **Inventário Híbrido** (itens únicos e lotes), **Eventos com Múltiplos Locais**, **Movimentações** e schema inicial Supabase (`001_initial_schema.sql`).

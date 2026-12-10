@@ -13,10 +13,8 @@ export async function POST(
     const { id } = await context.params;
     const body = await request.json();
     const parsed = transferEventSchema.parse(body);
-    const allocation = await getAlocaService().transferAllocationToEvent(
-      id,
-      parsed
-    );
+    const service = await getAlocaService();
+    const allocation = await service.transferAllocationToEvent(id, parsed);
     return NextResponse.json({ allocation });
   } catch (error) {
     return handleApiError(error);

@@ -9,7 +9,8 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const parsed = allocateEquipmentSchema.parse(body);
-    const allocation = await getAlocaService().allocateEquipment(parsed);
+    const service = await getAlocaService();
+    const allocation = await service.allocateEquipment(parsed);
     return NextResponse.json({ allocation }, { status: 201 });
   } catch (error) {
     return handleApiError(error);

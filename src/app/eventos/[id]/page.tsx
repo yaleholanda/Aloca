@@ -7,18 +7,21 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
-  Boxes,
+  BookmarkCheck,
   CalendarRange,
+  CheckCircle2,
+  ClipboardCheck,
   Clock,
-  CornerUpLeft,
   MapPin,
   MoveRight,
   Pencil,
+  PlayCircle,
   Plus,
   Search,
   Trash2,
   User,
 } from "lucide-react";
+import { useSession } from "@/components/auth/SessionProvider";
 import {
   AllocateEquipmentModal,
   MoveLocationModal,
@@ -32,6 +35,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import {
   EVENT_STATUS_LABELS,
   MOVEMENT_ACTION_LABELS,
+  RETURN_CONDITION_LABELS,
   formatDateTime,
 } from "@/lib/format";
 import { apiFetch } from "@/lib/http";
@@ -58,22 +62,26 @@ function eventBadgeVariant(status: EventStatus) {
 export default function EventDetailPage() {
   const params = useParams<{ id: string }>();
   const eventId = params.id;
+  const { permissions } = useSession();
 
   const [event, setEvent] = useState<EventDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"locations" | "list" | "history">(
-    "locations"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "locations" | "reserved" | "checkin" | "history"
+  >("locations");
   const [search, setSearch] = useState("");
 
-  // Modals state
+  // Modals
   const [editEventOpen, setEditEventOpen] = useState(false);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [editingLocation, setEditingLocation] = useState<EventLocation | null>(
     null
   );
   const [allocateOpen, setAllocateOpen] = useState(false);
+  const [allocateMode, setAllocateMode] = useState<"reserve" | "allocate">(
+    "allocate"
+  );
   const [allocateDefaultLoc, setAllocateDefaultLoc] = useState<
     string | undefined
   >(undefined);
@@ -93,7 +101,9 @@ export default function EventDetailPage() {
       setEvent(res.event);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Erro ao carregar detalhes do evento."
+        err instanceof Error
+          ? err.message
+          : "Erro ao carregar detalhes do evento."
       );
     } finally {
       setLoading(false);
@@ -104,17 +114,37 @@ export default function EventDetailPage() {
     load();
   }, [load]);
 
-  const filteredAllocations = useMemo(() => {
-    if (!event) return [];
+  const allocatedItems = useMemo(
+    () => (event?.allocations ?? []).filter((a) => a.status === "allocated"),
+    [event]
+  );
+
+  const reservedItems = useMemo(
+    () => (event?.allocations ?? []).filter((a) => a.status === "reserved"),
+    [event]
+  );
+
+  const filteredAllocated = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return event.allocations;
-    return event.allocations.filter(
+    if (!q) return allocatedItems;
+    return allocatedItems.filter(
       (a) =>
         a.equipment.code.toLowerCase().includes(q) ||
         a.equipment.name.toLowerCase().includes(q) ||
         a.location.name.toLowerCase().includes(q)
     );
-  }, [event, search]);
+  }, [allocatedItems, search]);
+
+  const filteredReserved = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return reservedItems;
+    return reservedItems.filter(
+      (a) =>
+        a.equipment.code.toLowerCase().includes(q) ||
+        a.equipment.name.toLowerCase().includes(q) ||
+        a.location.name.toLowerCase().includes(q)
+    );
+  }, [reservedItems, search]);
 
   async function handleStatusChange(nextStatus: EventStatus) {
     if (!event) return;
@@ -144,6 +174,40 @@ export default function EventDetailPage() {
     }
   }
 
+  async function handleConfirmReservation(alloc: EnrichedAllocation) {
+    try {
+      setError(null);
+      await apiFetch(`/api/allocations/${alloc.id}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({
+          notes: "Reserva confirmada e alocada em campo",
+        }),
+      });
+      await load();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Erro ao efetivar reserva."
+      );
+    }
+  }
+
+  async function handleCancelReservation(alloc: EnrichedAllocation) {
+    if (
+      !window.confirm(
+        `Cancelar e excluir a reserva de "${alloc.equipment.code} - ${alloc.equipment.name}"?`
+      )
+    ) {
+      return;
+    }
+    try {
+      setError(null);
+      await apiFetch(`/api/allocations/${alloc.id}`, { method: "DELETE" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao cancelar reserva.");
+    }
+  }
+
   if (loading) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
@@ -168,12 +232,12 @@ export default function EventDetailPage() {
     );
   }
 
-  const totalUnits = event.allocations.reduce((sum, a) => sum + a.quantity, 0);
-  const canAllocate = event.status === "planned" || event.status === "active";
+  const allocatedUnits = allocatedItems.reduce((sum, a) => sum + a.quantity, 0);
+  const reservedUnits = reservedItems.reduce((sum, a) => sum + a.quantity, 0);
+  const canOperateEvent = event.status === "planned" || event.status === "active";
 
   return (
     <div className="space-y-6">
-      {/* Breadcrumb & Header */}
       <div>
         <Link
           href="/eventos"
@@ -200,7 +264,8 @@ export default function EventDetailPage() {
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CalendarRange className="h-3.5 w-3.5 text-slate-400" />
-                {formatDateTime(event.start_date)} → {formatDateTime(event.end_date)}
+                {formatDateTime(event.start_date)} →{" "}
+                {formatDateTime(event.end_date)}
               </span>
             </div>
             {event.notes && (
@@ -208,53 +273,76 @@ export default function EventDetailPage() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Alterar status do evento"
-              value={event.status}
-              onChange={(e) => handleStatusChange(e.target.value as EventStatus)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="planned">Status: Planejado</option>
-              <option value="active">Status: Em Andamento</option>
-              <option value="completed">Status: Concluído</option>
-              <option value="cancelled">Status: Cancelado</option>
-            </select>
+          {permissions.canManageEvents && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Alterar status do evento"
+                value={event.status}
+                onChange={(e) =>
+                  handleStatusChange(e.target.value as EventStatus)
+                }
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="planned">Status: Planejado</option>
+                <option value="active">Status: Em Andamento</option>
+                <option value="completed">Status: Concluído</option>
+                <option value="cancelled">Status: Cancelado</option>
+              </select>
 
-            <button
-              type="button"
-              onClick={() => setEditEventOpen(true)}
-              className="btn-secondary"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </button>
+              <button
+                type="button"
+                onClick={() => setEditEventOpen(true)}
+                className="btn-secondary"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Editar
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setEditingLocation(null);
-                setLocationModalOpen(true);
-              }}
-              className="btn-secondary"
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              Novo Local
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingLocation(null);
+                  setLocationModalOpen(true);
+                }}
+                className="btn-secondary"
+              >
+                <MapPin className="h-3.5 w-3.5" />
+                Novo Local
+              </button>
 
-            <button
-              type="button"
-              disabled={!canAllocate || event.locations.length === 0}
-              onClick={() => {
-                setAllocateDefaultLoc(event.locations[0]?.id);
-                setAllocateOpen(true);
-              }}
-              className="btn-primary"
-            >
-              <Plus className="h-4 w-4" />
-              Alocar Equipamento
-            </button>
-          </div>
+              {permissions.canReserve && (
+                <button
+                  type="button"
+                  disabled={!canOperateEvent || event.locations.length === 0}
+                  onClick={() => {
+                    setAllocateMode("reserve");
+                    setAllocateDefaultLoc(event.locations[0]?.id);
+                    setAllocateOpen(true);
+                  }}
+                  className="btn-secondary"
+                >
+                  <BookmarkCheck className="h-4 w-4 text-amber-600" />
+                  Reservar
+                </button>
+              )}
+
+              {permissions.canAllocate && (
+                <button
+                  type="button"
+                  disabled={!canOperateEvent || event.locations.length === 0}
+                  onClick={() => {
+                    setAllocateMode("allocate");
+                    setAllocateDefaultLoc(event.locations[0]?.id);
+                    setAllocateOpen(true);
+                  }}
+                  className="btn-primary"
+                >
+                  <Plus className="h-4 w-4" />
+                  Alocar
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -264,37 +352,48 @@ export default function EventDetailPage() {
         </div>
       )}
 
-      {/* Quick Stats + Tabs */}
+      {/* Tabs + Search */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
+        <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
           <button
             type="button"
             onClick={() => setActiveTab("locations")}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               activeTab === "locations"
                 ? "bg-indigo-600 text-white"
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            Mapa por Local ({event.locations.length})
+            Alocados por Local ({allocatedUnits})
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab("list")}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-              activeTab === "list"
-                ? "bg-indigo-600 text-white"
+            onClick={() => setActiveTab("reserved")}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              activeTab === "reserved"
+                ? "bg-amber-600 text-white"
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            Alocações Ativas ({totalUnits} un.)
+            Reservados ({reservedUnits})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("checkin")}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              activeTab === "checkin"
+                ? "bg-emerald-600 text-white"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            Conferência Pós-Evento ({allocatedItems.length} pend.)
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("history")}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               activeTab === "history"
-                ? "bg-indigo-600 text-white"
+                ? "bg-slate-800 text-white"
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
@@ -302,7 +401,7 @@ export default function EventDetailPage() {
           </button>
         </div>
 
-        {activeTab !== "history" && (
+        {(activeTab === "locations" || activeTab === "reserved") && (
           <div className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
@@ -316,154 +415,133 @@ export default function EventDetailPage() {
         )}
       </div>
 
-      {/* TAB 1: Mapa por Local (Multi-Local View) */}
+      {/* TAB 1: Mapa por Local (Alocados) */}
       {activeTab === "locations" && (
-        <div className="space-y-4">
-          {event.locations.length === 0 ? (
-            <EmptyState
-              icon={<MapPin className="h-6 w-6" />}
-              title="Nenhum local cadastrado neste evento"
-              description="Crie os setores internos do evento (ex: Palco Principal, Backstage, Credenciamento) para alocar e movimentar equipamentos."
-              action={
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingLocation(null);
-                    setLocationModalOpen(true);
-                  }}
-                  className="btn-primary"
-                >
-                  <Plus className="h-4 w-4" />
-                  Adicionar Local
-                </button>
-              }
-            />
-          ) : (
-            <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-              {event.locations.map((loc) => {
-                const itemsHere = filteredAllocations.filter(
-                  (a) => a.current_location_id === loc.id
-                );
-                const unitsHere = itemsHere.reduce(
-                  (sum, a) => sum + a.quantity,
-                  0
-                );
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          {event.locations.map((loc) => {
+            const itemsHere = filteredAllocated.filter(
+              (a) => a.current_location_id === loc.id
+            );
+            const unitsHere = itemsHere.reduce((sum, a) => sum + a.quantity, 0);
 
-                return (
-                  <div
-                    key={loc.id}
-                    className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xs"
-                  >
-                    {/* Location Header */}
-                    <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <MapPin className="h-4 w-4 shrink-0 text-indigo-600" />
-                          <h2 className="truncate text-sm font-bold text-slate-900">
-                            {loc.name}
-                          </h2>
-                          <Badge variant={unitsHere > 0 ? "indigo" : "slate"}>
-                            {unitsHere} un.
-                          </Badge>
-                        </div>
-                        {loc.description && (
-                          <p className="mt-1 text-xs text-slate-500">
-                            {loc.description}
-                          </p>
-                        )}
-                        {loc.responsible_person && (
-                          <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500">
-                            <User className="h-3 w-3" />
-                            Responsável: <strong>{loc.responsible_person}</strong>
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1">
-                        {canAllocate && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAllocateDefaultLoc(loc.id);
-                              setAllocateOpen(true);
-                            }}
-                            className="rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-                            title="Alocar equipamento direto neste local"
-                          >
-                            + Alocar
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingLocation(loc);
-                            setLocationModalOpen(true);
-                          }}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                          title="Editar local"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteLocation(loc)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          title="Remover local"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+            return (
+              <div
+                key={loc.id}
+                className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xs"
+              >
+                <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4 shrink-0 text-indigo-600" />
+                      <h2 className="truncate text-sm font-bold text-slate-900">
+                        {loc.name}
+                      </h2>
+                      <Badge variant={unitsHere > 0 ? "indigo" : "slate"}>
+                        {unitsHere} un.
+                      </Badge>
                     </div>
+                    {loc.description && (
+                      <p className="mt-1 text-xs text-slate-500">
+                        {loc.description}
+                      </p>
+                    )}
+                    {loc.responsible_person && (
+                      <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500">
+                        <User className="h-3 w-3" />
+                        Responsável: <strong>{loc.responsible_person}</strong>
+                      </p>
+                    )}
+                  </div>
 
-                    {/* Items inside this location */}
-                    <div className="flex-1 p-4">
-                      {itemsHere.length === 0 ? (
-                        <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
-                          Nenhum equipamento neste setor no momento.
-                        </p>
-                      ) : (
-                        <div className="space-y-2.5">
-                          {itemsHere.map((alloc) => (
-                            <div
-                              key={alloc.id}
-                              className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 transition hover:border-indigo-200 hover:bg-white"
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-700 ring-1 ring-slate-200">
-                                      {alloc.equipment.code}
-                                    </span>
-                                    <span className="text-xs font-semibold text-slate-900">
-                                      {alloc.equipment.name}
-                                    </span>
-                                  </div>
-                                  <p className="mt-1 text-[11px] text-slate-500">
-                                    {alloc.equipment.category}
-                                    {alloc.assigned_by
-                                      ? ` • Resp.: ${alloc.assigned_by}`
-                                      : ""}
-                                    {alloc.notes ? ` • ${alloc.notes}` : ""}
-                                  </p>
-                                </div>
-                                <Badge
-                                  variant={
-                                    alloc.equipment.tracking_type === "bulk"
-                                      ? "sky"
-                                      : "slate"
-                                  }
-                                >
-                                  {alloc.quantity} un.
-                                </Badge>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {canOperateEvent && permissions.canAllocate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAllocateMode("allocate");
+                          setAllocateDefaultLoc(loc.id);
+                          setAllocateOpen(true);
+                        }}
+                        className="rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                      >
+                        + Alocar
+                      </button>
+                    )}
+                    {permissions.canManageEvents && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingLocation(loc);
+                          setLocationModalOpen(true);
+                        }}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        title="Editar local"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {permissions.canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteLocation(loc)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        title="Excluir local (Admin)"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex-1 p-4">
+                  {itemsHere.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
+                      Nenhum equipamento alocado neste setor no momento.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {itemsHere.map((alloc) => (
+                        <div
+                          key={alloc.id}
+                          className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 transition hover:border-indigo-200 hover:bg-white"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-700 ring-1 ring-slate-200">
+                                  {alloc.equipment.code}
+                                </span>
+                                <span className="text-xs font-semibold text-slate-900">
+                                  {alloc.equipment.name}
+                                </span>
                               </div>
+                              <p className="mt-1 text-[11px] text-slate-500">
+                                {alloc.equipment.category}
+                                {alloc.assigned_by
+                                  ? ` • Resp.: ${alloc.assigned_by}`
+                                  : ""}
+                                {alloc.notes ? ` • ${alloc.notes}` : ""}
+                              </p>
+                            </div>
+                            <Badge
+                              variant={
+                                alloc.equipment.tracking_type === "bulk"
+                                  ? "sky"
+                                  : "slate"
+                              }
+                            >
+                              {alloc.quantity} un.
+                            </Badge>
+                          </div>
 
-                              {/* Action Bar */}
-                              <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-200/70 pt-2.5">
+                          <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-200/70 pt-2.5">
+                            {permissions.canAllocate && (
+                              <>
                                 <button
                                   type="button"
                                   disabled={event.locations.length < 2}
                                   onClick={() => setMoveTarget(alloc)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-40"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-40"
                                 >
                                   <MoveRight className="h-3 w-3" />
                                   Mover Local
@@ -471,53 +549,56 @@ export default function EventDetailPage() {
                                 <button
                                   type="button"
                                   onClick={() => setTransferTarget(alloc)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-700 transition hover:bg-violet-100"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-100"
                                 >
                                   <ArrowLeftRight className="h-3 w-3" />
                                   Outro Evento
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setReturnTarget(alloc)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
-                                >
-                                  <CornerUpLeft className="h-3 w-3" />
-                                  Devolver
-                                </button>
-                              </div>
-                            </div>
-                          ))}
+                              </>
+                            )}
+                            {permissions.canCheckInPostEvent && (
+                              <button
+                                type="button"
+                                onClick={() => setReturnTarget(alloc)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                              >
+                                <ClipboardCheck className="h-3 w-3" />
+                                Conferir / Recolher
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      )}
+                      ))}
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* TAB 2: Lista Completa */}
-      {activeTab === "list" && (
+      {/* TAB 2: Reservados */}
+      {activeTab === "reserved" && (
         <div>
-          {filteredAllocations.length === 0 ? (
+          {filteredReserved.length === 0 ? (
             <EmptyState
-              icon={<Boxes className="h-6 w-6" />}
-              title="Nenhum equipamento alocado neste evento"
-              description="Aloque equipamentos do estoque para acompanhar sua posição em cada setor do evento."
+              icon={<BookmarkCheck className="h-6 w-6" />}
+              title="Nenhum equipamento reservado"
+              description="Equipamentos pré-reservados para este evento aparecem aqui antes da saída para o campo."
               action={
-                canAllocate ? (
+                canOperateEvent && permissions.canReserve ? (
                   <button
                     type="button"
                     onClick={() => {
+                      setAllocateMode("reserve");
                       setAllocateDefaultLoc(event.locations[0]?.id);
                       setAllocateOpen(true);
                     }}
                     className="btn-primary"
                   >
-                    <Plus className="h-4 w-4" />
-                    Alocar Equipamento
+                    <BookmarkCheck className="h-4 w-4" />
+                    Reservar Equipamento
                   </button>
                 ) : undefined
               }
@@ -529,15 +610,15 @@ export default function EventDetailPage() {
                   <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-4 py-3">Equipamento</th>
-                      <th className="px-4 py-3">Local Atual</th>
+                      <th className="px-4 py-3">Setor Previsto</th>
                       <th className="px-4 py-3">Qtd.</th>
-                      <th className="px-4 py-3">Alocado em</th>
+                      <th className="px-4 py-3">Reservado por</th>
                       <th className="px-4 py-3 text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredAllocations.map((alloc) => (
-                      <tr key={alloc.id} className="hover:bg-slate-50/60">
+                    {filteredReserved.map((alloc) => (
+                      <tr key={alloc.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3.5">
                           <span className="font-mono text-xs font-semibold text-indigo-700">
                             {alloc.equipment.code}
@@ -545,43 +626,46 @@ export default function EventDetailPage() {
                           <p className="font-medium text-slate-900">
                             {alloc.equipment.name}
                           </p>
+                          {alloc.notes && (
+                            <p className="text-xs text-slate-500">
+                              {alloc.notes}
+                            </p>
+                          )}
                         </td>
                         <td className="px-4 py-3.5">
-                          <Badge variant="indigo">
-                            <MapPin className="h-3 w-3" />
-                            {alloc.location.name}
-                          </Badge>
+                          <Badge variant="amber">{alloc.location.name}</Badge>
                         </td>
                         <td className="px-4 py-3.5 font-semibold text-slate-800">
                           {alloc.quantity} un.
                         </td>
-                        <td className="px-4 py-3.5 text-xs text-slate-500">
-                          {formatDateTime(alloc.allocated_at)}
+                        <td className="px-4 py-3.5 text-xs text-slate-600">
+                          {alloc.assigned_by ?? "—"}
+                          <p className="text-[11px] text-slate-400">
+                            {formatDateTime(alloc.allocated_at)}
+                          </p>
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="flex justify-end gap-1.5">
-                            <button
-                              type="button"
-                              disabled={event.locations.length < 2}
-                              onClick={() => setMoveTarget(alloc)}
-                              className="btn-secondary px-2.5 py-1 text-xs"
-                            >
-                              Mover Local
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setTransferTarget(alloc)}
-                              className="btn-secondary px-2.5 py-1 text-xs"
-                            >
-                              Outro Evento
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setReturnTarget(alloc)}
-                              className="btn-secondary px-2.5 py-1 text-xs"
-                            >
-                              Devolver
-                            </button>
+                            {permissions.canAllocate && (
+                              <button
+                                type="button"
+                                onClick={() => handleConfirmReservation(alloc)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                              >
+                                <PlayCircle className="h-3.5 w-3.5" />
+                                Efetivar Alocação
+                              </button>
+                            )}
+                            {permissions.canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => handleCancelReservation(alloc)}
+                                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                title="Cancelar/Excluir reserva (Admin)"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -594,7 +678,120 @@ export default function EventDetailPage() {
         </div>
       )}
 
-      {/* TAB 3: Histórico do Evento */}
+      {/* TAB 3: Conferência / Recolhimento Pós-Evento (Admin, Supervisor e Operador) */}
+      {activeTab === "checkin" && (
+        <div className="space-y-6">
+          <section className="space-y-3">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <ClipboardCheck className="h-4 w-4 text-emerald-600" />
+              Pendentes de Conferência e Recolhimento ({allocatedItems.length})
+            </h2>
+
+            {allocatedItems.length === 0 ? (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 text-center text-sm font-medium text-emerald-800">
+                <CheckCircle2 className="mx-auto mb-2 h-6 w-6 text-emerald-600" />
+                Todos os equipamentos alocados neste evento já foram conferidos e
+                recolhidos!
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {allocatedItems.map((alloc) => (
+                  <div
+                    key={alloc.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-indigo-700">
+                          {alloc.equipment.code}
+                        </span>
+                        <Badge variant="slate">{alloc.quantity} un.</Badge>
+                      </div>
+                      <p className="mt-1 truncate text-sm font-semibold text-slate-900">
+                        {alloc.equipment.name}
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Setor atual: <strong>{alloc.location.name}</strong>
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setReturnTarget(alloc)}
+                      className="btn-primary shrink-0 bg-emerald-600 hover:bg-emerald-700"
+                    >
+                      <ClipboardCheck className="h-4 w-4" />
+                      Conferir
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {event.returned_allocations.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-sm font-semibold text-slate-900">
+                Já Conferidos e Recolhidos ({event.returned_allocations.length})
+              </h2>
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                    <thead className="bg-slate-50 font-semibold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Equipamento</th>
+                        <th className="px-4 py-3">Condição</th>
+                        <th className="px-4 py-3">Conferido por</th>
+                        <th className="px-4 py-3">Observações</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {event.returned_allocations.map((ret) => (
+                        <tr key={ret.id}>
+                          <td className="px-4 py-3">
+                            <span className="font-mono font-semibold text-indigo-700">
+                              {ret.equipment.code}
+                            </span>{" "}
+                            <span className="font-medium text-slate-900">
+                              {ret.equipment.name} ({ret.quantity} un.)
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge
+                              variant={
+                                ret.return_condition === "damaged"
+                                  ? "rose"
+                                  : ret.return_condition === "missing_parts"
+                                    ? "amber"
+                                    : "emerald"
+                              }
+                            >
+                              {
+                                RETURN_CONDITION_LABELS[
+                                  ret.return_condition ?? "ok"
+                                ]
+                              }
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3 text-slate-600">
+                            {ret.checked_by ?? "—"} •{" "}
+                            {formatDateTime(ret.checked_at ?? ret.returned_at)}
+                          </td>
+                          <td className="px-4 py-3 text-slate-500">
+                            {ret.return_notes || "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: Histórico */}
       {activeTab === "history" && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
           {event.movements.length === 0 ? (
@@ -629,13 +826,13 @@ export default function EventDetailPage() {
                     <span>
                       {m.from_event_name
                         ? `${m.from_event_name} • ${m.from_location_name ?? "—"}`
-                        : "Depósito Base"}
+                        : "Estoque Base"}
                     </span>
                     <ArrowRight className="h-3 w-3 text-slate-400" />
                     <span className="font-medium text-slate-900">
                       {m.to_event_name
                         ? `${m.to_event_name} • ${m.to_location_name ?? "—"}`
-                        : "Depósito Base"}
+                        : "Estoque Base"}
                     </span>
                     <span className="text-slate-400">•</span>
                     <span>Por {m.performed_by}</span>
@@ -651,42 +848,51 @@ export default function EventDetailPage() {
       )}
 
       {/* Modals */}
-      <EventFormModal
-        open={editEventOpen}
-        onClose={() => setEditEventOpen(false)}
-        event={event}
-        onSaved={() => load()}
-      />
+      {permissions.canManageEvents && (
+        <>
+          <EventFormModal
+            open={editEventOpen}
+            onClose={() => setEditEventOpen(false)}
+            event={event}
+            onSaved={() => load()}
+          />
+          <LocationFormModal
+            open={locationModalOpen}
+            onClose={() => setLocationModalOpen(false)}
+            eventId={event.id}
+            location={editingLocation}
+            onSaved={load}
+          />
+        </>
+      )}
 
-      <LocationFormModal
-        open={locationModalOpen}
-        onClose={() => setLocationModalOpen(false)}
-        eventId={event.id}
-        location={editingLocation}
-        onSaved={load}
-      />
+      {(permissions.canReserve || permissions.canAllocate) && (
+        <AllocateEquipmentModal
+          open={allocateOpen}
+          onClose={() => setAllocateOpen(false)}
+          eventId={event.id}
+          locations={event.locations}
+          defaultLocationId={allocateDefaultLoc}
+          defaultMode={allocateMode}
+          onCompleted={load}
+        />
+      )}
 
-      <AllocateEquipmentModal
-        open={allocateOpen}
-        onClose={() => setAllocateOpen(false)}
-        eventId={event.id}
-        locations={event.locations}
-        defaultLocationId={allocateDefaultLoc}
-        onCompleted={load}
-      />
-
-      <MoveLocationModal
-        allocation={moveTarget}
-        locations={event.locations}
-        onClose={() => setMoveTarget(null)}
-        onCompleted={load}
-      />
-
-      <TransferEventModal
-        allocation={transferTarget}
-        onClose={() => setTransferTarget(null)}
-        onCompleted={load}
-      />
+      {permissions.canAllocate && (
+        <>
+          <MoveLocationModal
+            allocation={moveTarget}
+            locations={event.locations}
+            onClose={() => setMoveTarget(null)}
+            onCompleted={load}
+          />
+          <TransferEventModal
+            allocation={transferTarget}
+            onClose={() => setTransferTarget(null)}
+            onCompleted={load}
+          />
+        </>
+      )}
 
       <ReturnAllocationModal
         allocation={returnTarget}

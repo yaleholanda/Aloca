@@ -6,7 +6,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const data = await getAlocaService().getDashboard();
+    const service = await getAlocaService();
+    const data = await service.getDashboard();
     return NextResponse.json(data);
   } catch (error) {
     return handleApiError(error);

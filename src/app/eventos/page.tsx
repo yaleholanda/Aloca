@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
+  BookmarkCheck,
   Boxes,
   CalendarRange,
   MapPin,
@@ -13,6 +14,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { useSession } from "@/components/auth/SessionProvider";
 import { EventFormModal } from "@/components/events/EventFormModal";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -35,6 +37,7 @@ function eventBadgeVariant(status: EventStatus) {
 
 export default function EventsPage() {
   const router = useRouter();
+  const { permissions } = useSession();
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +53,9 @@ export default function EventsPage() {
       const res = await apiFetch<{ events: EventSummary[] }>("/api/events");
       setEvents(res.events);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao carregar eventos.");
+      setError(
+        err instanceof Error ? err.message : "Erro ao carregar eventos."
+      );
     } finally {
       setLoading(false);
     }
@@ -98,21 +103,23 @@ export default function EventsPage() {
             Eventos
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Gerencie eventos, configure setores internos e controle todos os
-            equipamentos alocados.
+            Acompanhe reservas, alocações em setores internos e conferência
+            pós-evento.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditing(null);
-            setModalOpen(true);
-          }}
-          className="btn-primary"
-        >
-          <Plus className="h-4 w-4" />
-          Novo Evento
-        </button>
+        {permissions.canManageEvents && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditing(null);
+              setModalOpen(true);
+            }}
+            className="btn-primary"
+          >
+            <Plus className="h-4 w-4" />
+            Novo Evento
+          </button>
+        )}
       </div>
 
       {error && (
@@ -121,7 +128,6 @@ export default function EventsPage() {
         </div>
       )}
 
-      {/* Filters */}
       <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:grid-cols-3">
         <div className="relative sm:col-span-2">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -156,19 +162,21 @@ export default function EventsPage() {
         <EmptyState
           icon={<CalendarRange className="h-6 w-6" />}
           title="Nenhum evento encontrado"
-          description="Crie um evento e adicione os locais internos (Palco, Backstage, Recepção) para começar a alocar equipamentos."
+          description="Os eventos cadastrados nesta empresa aparecerão aqui."
           action={
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(null);
-                setModalOpen(true);
-              }}
-              className="btn-primary"
-            >
-              <Plus className="h-4 w-4" />
-              Criar Primeiro Evento
-            </button>
+            permissions.canManageEvents ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setModalOpen(true);
+                }}
+                className="btn-primary"
+              >
+                <Plus className="h-4 w-4" />
+                Criar Evento
+              </button>
+            ) : undefined
           }
         />
       ) : (
@@ -215,44 +223,51 @@ export default function EventsPage() {
                 <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-600">
                   <span className="inline-flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-indigo-500" />
-                    <strong>{ev.locations_count}</strong> locais / setores
+                    <strong>{ev.locations_count}</strong> locais
                   </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Boxes className="h-3.5 w-3.5 text-indigo-500" />
-                    <strong>{ev.allocated_units_count}</strong> un. em{" "}
-                    {ev.allocated_items_count} item(ns)
+                  <span className="inline-flex items-center gap-1.5 text-amber-700">
+                    <BookmarkCheck className="h-3.5 w-3.5" />
+                    <strong>{ev.reserved_units_count}</strong> reservados
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-indigo-700">
+                    <Boxes className="h-3.5 w-3.5" />
+                    <strong>{ev.allocated_units_count}</strong> alocados
                   </span>
                 </div>
               </div>
 
               <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
                 <div className="flex gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditing(ev);
-                      setModalOpen(true);
-                    }}
-                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                    title="Editar evento"
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(ev)}
-                    className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
-                    title="Excluir evento"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {permissions.canManageEvents && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditing(ev);
+                        setModalOpen(true);
+                      }}
+                      className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                      title="Editar evento"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                  )}
+                  {permissions.canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(ev)}
+                      className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                      title="Excluir evento (Admin)"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
 
                 <Link
                   href={`/eventos/${ev.id}`}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
                 >
-                  Gerenciar Equipamentos
+                  Abrir Evento
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
@@ -261,17 +276,19 @@ export default function EventsPage() {
         </div>
       )}
 
-      <EventFormModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        event={editing}
-        onSaved={(createdId) => {
-          load();
-          if (!editing && createdId) {
-            router.push(`/eventos/${createdId}`);
-          }
-        }}
-      />
+      {permissions.canManageEvents && (
+        <EventFormModal
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          event={editing}
+          onSaved={(createdId) => {
+            load();
+            if (!editing && createdId) {
+              router.push(`/eventos/${createdId}`);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

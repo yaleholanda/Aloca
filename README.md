@@ -1,100 +1,62 @@
-# Aloca — Controle de Equipamentos em Eventos
+# Aloca — Controle Multi-Empresa de Equipamentos em Eventos
 
-Aplicação web full-stack responsiva para cadastrar equipamentos, gerenciar eventos com múltiplos setores internos, alocar equipamentos entre eventos e rastrear cada deslocamento em tempo real.
+Aplicação web full-stack responsiva para controle de equipamentos em eventos com isolamento multi-empresa, login via **Google (Google Workspace)**, perfis de acesso (**Administrador**, **Supervisor** e **Operador**), reservas, rastreamento multi-local, empréstimos/transferências entre empresas e conferência pós-evento.
 
-## Principais Recursos
+## Perfis de Acesso (RBAC)
 
-- **Inventário Híbrido**: controle de equipamentos **únicos** (patrimônio + nº de série) e **em lote** (controle por quantidade, como cabos, rádios e acessórios).
-- **Eventos com Múltiplos Locais**: cada evento possui seus próprios setores internos (ex: *Base/Check-in*, *Palco Principal*, *Backstage*, *Credenciamento*, *Sala VIP*).
-- **Movimentação Multi-Local**: mova um item único ou parte de um lote entre os setores do mesmo evento com um clique.
-- **Transferência Direta entre Eventos**: envie equipamentos de um evento diretamente para outro, preservando todo o histórico.
-- **Rastreabilidade Completa**: linha do tempo imutável de todas as alocações, trocas de local, transferências e devoluções, com exportação para CSV.
-- **Banco na Nuvem (Supabase / PostgreSQL)**: sincronização em tempo real entre todos os computadores e celulares da equipe, com **fallback local automático** para testes imediatos sem configuração prévia.
+| Funcionalidade | Administrador | Supervisor | Operador |
+| --- | :---: | :---: | :---: |
+| Cadastrar / gerir empresas | ✅ | ❌ | ❌ |
+| Cadastrar / gerir usuários e perfis | ✅ | ❌ | ❌ |
+| Cadastrar / gerir locais de estoque | ✅ | ❌ | ❌ |
+| Dar baixa em equipamentos (`retired`) | ✅ | ❌ | ❌ |
+| Efetuar exclusões | ✅ | ❌ | ❌ |
+| Cadastrar / editar eventos e equipamentos | ✅ | ✅ | ❌ |
+| Reservar e alocar equipamentos (multi-local) | ✅ | ✅ | ❌ |
+| Transferir e emprestar equipamentos entre empresas | ✅ | ✅ | ❌ |
+| Visualizar reservados e alocados da empresa | ✅ | ✅ | ✅ |
+| Conferir e recolher equipamentos após eventos | ✅ | ✅ | ✅ |
 
----
-
-## Stack Técnica
-
-- **Frontend & API**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4
-- **Validação**: Zod
-- **Banco de Dados**: Supabase (PostgreSQL) com fallback local em `.data/aloca.json`
-- **Testes**: Vitest
+> **Isolamento Multi-Empresa**: cada usuário acessa exclusivamente a empresa (ou empresas) à qual está vinculado, com inventário, eventos e histórico protegidos por **Row Level Security (RLS)** no PostgreSQL do Supabase.
 
 ---
 
 ## Como Rodar em Outro Computador
 
-### 1. Clonar o repositório e instalar dependências
+### 1. Clonar e instalar dependências
 
 ```bash
-git clone <URL_DO_SEU_REPOSITORIO_GIT>
+git clone https://github.com/yaleholanda/aloca.git
 cd Aloca
 npm install
 ```
 
-### 2. Configurar o Supabase (PostgreSQL na nuvem)
+### 2. Configurar variáveis de ambiente (`.env.local`)
 
-1. Crie um projeto em [supabase.com](https://supabase.com).
-2. Abra o **SQL Editor** no painel do Supabase e execute o arquivo [`supabase/migrations/001_initial_schema.sql`](supabase/migrations/001_initial_schema.sql).
-3. Copie `.env.example` para `.env.local` e preencha suas chaves:
+Copie `.env.example` para `.env.local` e preencha com a URL e Publishable/Anon Key do seu projeto Supabase:
 
 ```env
-NEXT_PUBLIC_SUPABASE_URL=https://seu-projeto.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=sua-chave-anon
+NEXT_PUBLIC_SUPABASE_URL=https://SEU-PROJETO.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=sua-chave-publishable
 ```
 
-> **Modo Local automático:** se `.env.local` não estiver preenchido, o Aloca inicia automaticamente em **Modo Local** (`.data/aloca.json`, já com dados de demonstração), permitindo testar toda a aplicação imediatamente.
+### 3. Migrations SQL (Supabase)
 
-### 3. Executar a aplicação
+Execute as migrations na ordem em `supabase/migrations/`:
+1. `001_initial_schema.sql`
+2. `002_multi_tenant_rbac_loans.sql`
+
+### 4. Ativar Login com Google (Google Workspace) no Supabase
+
+1. No **Google Cloud Console**, crie um *OAuth Client ID (Web application)* com a Authorized Redirect URI:
+   `https://<SEU-PROJECT-REF>.supabase.co/auth/v1/callback`
+2. No painel do Supabase, acesse **Authentication → Providers → Google**, ative o provedor e informe *Client ID* e *Client Secret*.
+3. Em **Authentication → URL Configuration**, adicione `http://localhost:3000/auth/callback` em *Redirect URLs*.
+
+### 5. Executar
 
 ```bash
 npm run dev
 ```
 
-Acesse `http://localhost:3000`.
-
----
-
-## Scripts Disponíveis
-
-| Comando | Descrição |
-| --- | --- |
-| `npm run dev` | Inicia o servidor de desenvolvimento |
-| `npm run build` | Compila a versão de produção |
-| `npm run start` | Executa o build de produção |
-| `npm run typecheck` | Verifica tipagem TypeScript (`tsc --noEmit`) |
-| `npm run test` | Executa a suíte de testes automatizados (Vitest) |
-
----
-
-## Sincronização Git e Versionamento
-
-O projeto utiliza **Semantic Versioning (SemVer)** (`MAJOR.MINOR.PATCH`), **Conventional Commits** (`feat:`, `fix:`, `docs:`, `chore:`) e histórico documentado em [`CHANGELOG.md`](CHANGELOG.md).
-
-### Conectar ao repositório remoto (GitHub / GitLab)
-
-```bash
-git remote add origin https://github.com/SEU_USUARIO/aloca.git
-git push -u origin main --tags
-```
-
-### Fluxo diário entre computadores
-
-```bash
-# Ao começar em outro computador:
-git pull origin main
-
-# Ao finalizar uma melhoria:
-git add .
-git commit -m "feat: descrição objetiva da melhoria"
-git push origin main
-```
-
-### Criar uma nova versão (tag)
-
-```bash
-# Atualize a versão em package.json, src/lib/format.ts e CHANGELOG.md
-git commit -am "chore(release): v0.2.0"
-git tag -a v0.2.0 -m "Release v0.2.0"
-git push origin main --tags
-```
+No primeiro login, o sistema exibirá a tela de onboarding para criar sua primeira empresa como **Administrador**. Depois, basta cadastrar novos usuários em **Usuários** informando o e-mail Google de cada colaborador e seu perfil (`Administrador`, `Supervisor` ou `Operador`).

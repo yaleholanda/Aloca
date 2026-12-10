@@ -11,7 +11,8 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    const detail = await getAlocaService().getEquipmentDetail(id);
+    const service = await getAlocaService();
+    const detail = await service.getEquipmentDetail(id);
     return NextResponse.json(detail);
   } catch (error) {
     return handleApiError(error);
@@ -26,7 +27,8 @@ export async function PATCH(
     const { id } = await context.params;
     const body = await request.json();
     const parsed = updateEquipmentSchema.parse(body);
-    const equipment = await getAlocaService().updateEquipment(id, parsed);
+    const service = await getAlocaService();
+    const equipment = await service.updateEquipment(id, parsed);
     return NextResponse.json({ equipment });
   } catch (error) {
     return handleApiError(error);
@@ -39,7 +41,8 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
-    await getAlocaService().deleteEquipment(id);
+    const service = await getAlocaService();
+    await service.deleteEquipment(id);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

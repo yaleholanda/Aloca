@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
+import { SessionProvider } from "@/components/auth/SessionProvider";
 import { AppShell } from "@/components/layout/AppShell";
+import { getSessionContext } from "@/lib/auth/session";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import "./globals.css";
 
@@ -19,20 +21,25 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Aloca — Controle de Equipamentos em Eventos",
   description:
-    "Gestão de inventário, alocação entre eventos e rastreamento multi-local em tempo real.",
+    "Gestão multi-empresa de inventário, reservas, alocações, empréstimos e conferência pós-evento.",
 };
 
-export default function RootLayout({
+export const dynamic = "force-dynamic";
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   const storageMode = isSupabaseConfigured() ? "supabase" : "local";
+  const session = await getSessionContext();
 
   return (
     <html lang="pt-BR" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="font-sans antialiased">
-        <AppShell storageMode={storageMode}>{children}</AppShell>
+        <SessionProvider initialSession={session}>
+          <AppShell storageMode={storageMode}>{children}</AppShell>
+        </SessionProvider>
       </body>
     </html>
   );

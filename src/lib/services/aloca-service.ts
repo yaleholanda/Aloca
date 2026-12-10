@@ -1,10 +1,15 @@
+import { getRolePermissions } from "@/lib/auth/permissions";
 import { APP_VERSION } from "@/lib/format";
 import type { AlocaRepository } from "@/lib/repositories/types";
 import type {
+  ActorContext,
   Allocation,
   AllocationPosition,
+  Company,
+  CompanyMember,
   DashboardData,
   EnrichedAllocation,
+  EnrichedEquipmentLoan,
   EnrichedMovementLog,
   Equipment,
   EquipmentStatus,
@@ -14,7 +19,11 @@ import type {
   EventRecord,
   EventStatus,
   EventSummary,
+  MemberStatus,
+  ReturnCondition,
+  StockLocation,
   TrackingType,
+  UserRole,
 } from "@/types/domain";
 
 export class DomainError extends Error {
@@ -28,45 +37,300 @@ export class DomainError extends Error {
 }
 
 export class AlocaService {
-  constructor(private readonly repo: AlocaRepository) {}
+  constructor(
+    private readonly repo: AlocaRepository,
+    private readonly actor: ActorContext
+  ) {}
 
   get storageMode(): "supabase" | "local" {
     return this.repo.mode;
+  }
+
+  private get perms() {
+    return getRolePermissions(this.actor.role);
+  }
+
+  private requirePermission(allowed: boolean, actionDescription: string): void {
+    if (!allowed) {
+      throw new DomainError(
+        `Acesso negado: seu perfil (${this.actor.role}) não tem permissão para ${actionDescription}.`,
+        403
+      );
+    }
+  }
+
+  private performer(input?: string | null): string {
+    return input?.trim() || this.actor.fullName || this.actor.email || "Operador";
+  }
+
+  // ---------------------------------------------------------------------------
+  // Companies (Admin manages; Supervisors can list partner companies for transfer/loan)
+  // ---------------------------------------------------------------------------
+  async listCompanies(): Promise<Company[]> {
+    return this.repo.listCompanies();
+  }
+
+  async createCompany(input: {
+    name: string;
+    document?: string | null;
+  }): Promise<Company> {
+    this.requirePermission(this.perms.canManageCompanies, "cadastrar empresas");
+    return this.repo.createCompanyWithAdmin({
+      name: input.name.trim(),
+      document: input.document?.trim() || null,
+      adminUserId: this.actor.userId,
+      adminEmail: this.actor.email,
+      adminFullName: this.actor.fullName,
+    });
+  }
+
+  async updateCompany(
+    id: string,
+    patch: { name?: string; document?: string | null }
+  ): Promise<Company> {
+    this.requirePermission(this.perms.canManageCompanies, "editar empresas");
+    const existing = await this.repo.getCompanyById(id);
+    if (!existing) throw new DomainError("Empresa não encontrada.", 404);
+    return this.repo.updateCompany(id, {
+      name: patch.name?.trim() ?? existing.name,
+      document:
+        patch.document !== undefined
+          ? patch.document?.trim() || null
+          : existing.document,
+    });
+  }
+
+  async deleteCompany(id: string): Promise<void> {
+    this.requirePermission(
+      this.perms.canManageCompanies && this.perms.canDelete,
+      "excluir empresas"
+    );
+    if (id === this.actor.companyId) {
+      throw new DomainError(
+        "Troque para outra empresa ativa antes de excluir esta empresa.",
+        409
+      );
+    }
+    await this.repo.deleteCompany(id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Company Members / Users (Admin only for mutations)
+  // ---------------------------------------------------------------------------
+  async listMembers(): Promise<CompanyMember[]> {
+    return this.repo.listMembers(this.actor.companyId);
+  }
+
+  async createMember(input: {
+    email: string;
+    full_name: string;
+    role: UserRole;
+  }): Promise<CompanyMember> {
+    this.requirePermission(this.perms.canManageUsers, "cadastrar usuários");
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const existing = await this.repo.listMembers(this.actor.companyId);
+    if (existing.some((m) => m.email.toLowerCase() === normalizedEmail)) {
+      throw new DomainError(
+        `O e-mail "${normalizedEmail}" já está cadastrado nesta empresa.`,
+        409
+      );
+    }
+
+    return this.repo.createMember({
+      company_id: this.actor.companyId,
+      user_id: null,
+      email: normalizedEmail,
+      full_name: input.full_name.trim(),
+      role: input.role,
+      status: "invited",
+    });
+  }
+
+  async updateMember(
+    id: string,
+    patch: { full_name?: string; role?: UserRole; status?: MemberStatus }
+  ): Promise<CompanyMember> {
+    this.requirePermission(this.perms.canManageUsers, "editar usuários");
+    const target = await this.repo.getMemberById(id);
+    if (!target || target.company_id !== this.actor.companyId) {
+      throw new DomainError("Usuário não encontrado nesta empresa.", 404);
+    }
+
+    const members = await this.repo.listMembers(this.actor.companyId);
+    const activeAdmins = members.filter(
+      (m) => m.role === "admin" && m.status === "active"
+    );
+    const losingAdmin =
+      target.role === "admin" &&
+      target.status === "active" &&
+      ((patch.role && patch.role !== "admin") ||
+        (patch.status && patch.status !== "active"));
+
+    if (losingAdmin && activeAdmins.length <= 1) {
+      throw new DomainError(
+        "A empresa precisa manter pelo menos um administrador ativo.",
+        409
+      );
+    }
+
+    return this.repo.updateMember(id, {
+      full_name: patch.full_name?.trim() ?? target.full_name,
+      role: patch.role ?? target.role,
+      status: patch.status ?? target.status,
+    });
+  }
+
+  async deleteMember(id: string): Promise<void> {
+    this.requirePermission(
+      this.perms.canManageUsers && this.perms.canDelete,
+      "excluir usuários"
+    );
+    const target = await this.repo.getMemberById(id);
+    if (!target || target.company_id !== this.actor.companyId) {
+      throw new DomainError("Usuário não encontrado nesta empresa.", 404);
+    }
+    if (target.user_id === this.actor.userId) {
+      throw new DomainError("Você não pode remover o seu próprio acesso.", 409);
+    }
+    await this.repo.deleteMember(id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Stock Locations (Admin only for CRUD)
+  // ---------------------------------------------------------------------------
+  async listStockLocations(): Promise<StockLocation[]> {
+    return this.repo.listStockLocations(this.actor.companyId);
+  }
+
+  async createStockLocation(input: {
+    name: string;
+    address?: string | null;
+    description?: string | null;
+  }): Promise<StockLocation> {
+    this.requirePermission(
+      this.perms.canManageStockLocations,
+      "cadastrar locais de estoque"
+    );
+    const existing = await this.repo.listStockLocations(this.actor.companyId);
+    if (
+      existing.some(
+        (s) => s.name.trim().toLowerCase() === input.name.trim().toLowerCase()
+      )
+    ) {
+      throw new DomainError(
+        `Já existe um local de estoque chamado "${input.name.trim()}".`,
+        409
+      );
+    }
+    return this.repo.createStockLocation({
+      company_id: this.actor.companyId,
+      name: input.name.trim(),
+      address: input.address?.trim() || null,
+      description: input.description?.trim() || null,
+    });
+  }
+
+  async updateStockLocation(
+    id: string,
+    patch: { name?: string; address?: string | null; description?: string | null }
+  ): Promise<StockLocation> {
+    this.requirePermission(
+      this.perms.canManageStockLocations,
+      "editar locais de estoque"
+    );
+    const loc = await this.repo.getStockLocationById(id);
+    if (!loc || loc.company_id !== this.actor.companyId) {
+      throw new DomainError("Local de estoque não encontrado.", 404);
+    }
+    return this.repo.updateStockLocation(id, {
+      name: patch.name?.trim() ?? loc.name,
+      address:
+        patch.address !== undefined
+          ? patch.address?.trim() || null
+          : loc.address,
+      description:
+        patch.description !== undefined
+          ? patch.description?.trim() || null
+          : loc.description,
+    });
+  }
+
+  async deleteStockLocation(id: string): Promise<void> {
+    this.requirePermission(
+      this.perms.canManageStockLocations && this.perms.canDelete,
+      "excluir locais de estoque"
+    );
+    const loc = await this.repo.getStockLocationById(id);
+    if (!loc || loc.company_id !== this.actor.companyId) {
+      throw new DomainError("Local de estoque não encontrado.", 404);
+    }
+    await this.repo.deleteStockLocation(id);
   }
 
   // ---------------------------------------------------------------------------
   // Dashboard
   // ---------------------------------------------------------------------------
   async getDashboard(): Promise<DashboardData> {
-    const [equipments, events, locations, activeAllocations, recentLogs] =
+    const [company, equipments, events, locations, activeAllocs, activeLoans, recentLogs, allLogs, companies] =
       await Promise.all([
-        this.repo.listEquipments(),
-        this.repo.listEvents(),
-        this.repo.listLocations(),
-        this.repo.listAllocations({ status: "allocated" }),
-        this.repo.listMovementLogs({ limit: 12 }),
+        this.repo.getCompanyById(this.actor.companyId),
+        this.repo.listEquipments(this.actor.companyId),
+        this.repo.listEvents(this.actor.companyId),
+        this.repo.listLocations(this.actor.companyId),
+        this.repo.listAllocations({
+          companyId: this.actor.companyId,
+          statuses: ["reserved", "allocated"],
+        }),
+        this.repo.listLoans({
+          companyId: this.actor.companyId,
+          status: "active",
+        }),
+        this.repo.listMovementLogs({
+          companyId: this.actor.companyId,
+          limit: 12,
+        }),
+        this.repo.listMovementLogs({ companyId: this.actor.companyId }),
+        this.repo.listCompanies(),
       ]);
 
-    const allLogs = await this.repo.listMovementLogs();
-
+    const ownEquipments = equipments.filter(
+      (e) => e.company_id === this.actor.companyId
+    );
     const equipmentMap = new Map(equipments.map((e) => [e.id, e]));
     const eventMap = new Map(events.map((e) => [e.id, e]));
     const locationMap = new Map(locations.map((l) => [l.id, l]));
+    const companyMap = new Map(companies.map((c) => [c.id, c]));
 
-    const totalUnits = equipments
+    const totalUnits = ownEquipments
       .filter((e) => e.status !== "retired")
       .reduce((acc, e) => acc + e.total_quantity, 0);
-    const allocatedUnits = activeAllocations.reduce(
-      (acc, a) => acc + a.quantity,
-      0
-    );
-    const availableUnits = equipments
+
+    const reservedUnits = activeAllocs
+      .filter((a) => a.status === "reserved")
+      .reduce((acc, a) => acc + a.quantity, 0);
+
+    const allocatedUnits = activeAllocs
+      .filter((a) => a.status === "allocated")
+      .reduce((acc, a) => acc + a.quantity, 0);
+
+    const loanedOutUnits = activeLoans
+      .filter((l) => l.owner_company_id === this.actor.companyId)
+      .reduce((acc, l) => acc + l.quantity, 0);
+
+    const availableUnits = ownEquipments
       .filter((e) => e.status === "available")
       .reduce((acc, e) => {
-        const alloc = activeAllocations
+        const committed = activeAllocs
           .filter((a) => a.equipment_id === e.id)
           .reduce((sum, a) => sum + a.quantity, 0);
-        return acc + Math.max(0, e.total_quantity - alloc);
+        const loaned = activeLoans
+          .filter(
+            (l) =>
+              l.equipment_id === e.id &&
+              l.owner_company_id === this.actor.companyId
+          )
+          .reduce((sum, l) => sum + l.quantity, 0);
+        return acc + Math.max(0, e.total_quantity - committed - loaned);
       }, 0);
 
     const summaries: EventSummary[] = events
@@ -79,39 +343,51 @@ export class AlocaService {
       })
       .map((event) => {
         const evLocations = locations.filter((l) => l.event_id === event.id);
-        const evAllocs = activeAllocations.filter((a) => a.event_id === event.id);
-        const uniqueEquipmentIds = new Set(evAllocs.map((a) => a.equipment_id));
+        const evAllocs = activeAllocs.filter((a) => a.event_id === event.id);
+        const reserved = evAllocs
+          .filter((a) => a.status === "reserved")
+          .reduce((sum, a) => sum + a.quantity, 0);
+        const allocated = evAllocs.filter((a) => a.status === "allocated");
+        const uniqueEqIds = new Set(allocated.map((a) => a.equipment_id));
         return {
           ...event,
           locations_count: evLocations.length,
-          allocated_items_count: uniqueEquipmentIds.size,
-          allocated_units_count: evAllocs.reduce((sum, a) => sum + a.quantity, 0),
+          reserved_units_count: reserved,
+          allocated_items_count: uniqueEqIds.size,
+          allocated_units_count: allocated.reduce(
+            (sum, a) => sum + a.quantity,
+            0
+          ),
         };
       });
-
-    const enrichedRecentLogs = this.enrichLogs(
-      recentLogs,
-      equipmentMap,
-      eventMap,
-      locationMap
-    );
 
     return {
       storage_mode: this.repo.mode,
       app_version: APP_VERSION,
+      company_name: company?.name ?? "Empresa",
+      role: this.actor.role,
       kpis: {
-        total_equipment_records: equipments.length,
+        total_equipment_records: ownEquipments.length,
         total_units: totalUnits,
+        reserved_units: reservedUnits,
         allocated_units: allocatedUnits,
+        loaned_out_units: loanedOutUnits,
         available_units: availableUnits,
-        maintenance_records: equipments.filter((e) => e.status === "maintenance")
-          .length,
+        maintenance_records: ownEquipments.filter(
+          (e) => e.status === "maintenance"
+        ).length,
         active_events: events.filter((e) => e.status === "active").length,
         planned_events: events.filter((e) => e.status === "planned").length,
         total_movements: allLogs.length,
       },
       active_and_upcoming_events: summaries,
-      recent_movements: enrichedRecentLogs,
+      recent_movements: this.enrichLogs(
+        recentLogs,
+        equipmentMap,
+        eventMap,
+        locationMap,
+        companyMap
+      ),
     };
   }
 
@@ -119,24 +395,65 @@ export class AlocaService {
   // Equipments
   // ---------------------------------------------------------------------------
   async listEquipmentsWithAvailability(): Promise<EquipmentWithAvailability[]> {
-    const [equipments, activeAllocations, events, locations] = await Promise.all([
-      this.repo.listEquipments(),
-      this.repo.listAllocations({ status: "allocated" }),
-      this.repo.listEvents(),
-      this.repo.listLocations(),
-    ]);
+    const [equipments, activeAllocs, events, locations, activeLoans, companies] =
+      await Promise.all([
+        this.repo.listEquipments(this.actor.companyId),
+        this.repo.listAllocations({
+          companyId: this.actor.companyId,
+          statuses: ["reserved", "allocated"],
+        }),
+        this.repo.listEvents(this.actor.companyId),
+        this.repo.listLocations(this.actor.companyId),
+        this.repo.listLoans({
+          companyId: this.actor.companyId,
+          status: "active",
+        }),
+        this.repo.listCompanies(),
+      ]);
 
     const eventMap = new Map(events.map((e) => [e.id, e]));
     const locationMap = new Map(locations.map((l) => [l.id, l]));
+    const companyMap = new Map(companies.map((c) => [c.id, c]));
 
-    return equipments.map((equipment) => {
-      const eqAllocs = activeAllocations.filter(
+    const result = equipments.map((equipment) => {
+      const isBorrowed = equipment.company_id !== this.actor.companyId;
+      const eqAllocs = activeAllocs.filter(
         (a) => a.equipment_id === equipment.id
       );
-      const allocatedQty = eqAllocs.reduce((sum, a) => sum + a.quantity, 0);
+      const reservedQty = eqAllocs
+        .filter((a) => a.status === "reserved")
+        .reduce((sum, a) => sum + a.quantity, 0);
+      const allocatedQty = eqAllocs
+        .filter((a) => a.status === "allocated")
+        .reduce((sum, a) => sum + a.quantity, 0);
+
+      const outgoingLoans = activeLoans.filter(
+        (l) =>
+          l.equipment_id === equipment.id &&
+          l.owner_company_id === this.actor.companyId
+      );
+      const loanedOutQty = outgoingLoans.reduce(
+        (sum, l) => sum + l.quantity,
+        0
+      );
+
+      const incomingLoans = activeLoans.filter(
+        (l) =>
+          l.equipment_id === equipment.id &&
+          l.borrower_company_id === this.actor.companyId
+      );
+      const borrowedQty = incomingLoans.reduce((sum, l) => sum + l.quantity, 0);
+
+      const capacity = isBorrowed ? borrowedQty : equipment.total_quantity;
       const availableQty =
         equipment.status === "available"
-          ? Math.max(0, equipment.total_quantity - allocatedQty)
+          ? Math.max(
+              0,
+              capacity -
+                reservedQty -
+                allocatedQty -
+                (isBorrowed ? 0 : loanedOutQty)
+            )
           : 0;
 
       const positions: AllocationPosition[] = eqAllocs.map((a) => {
@@ -145,22 +462,47 @@ export class AlocaService {
         return {
           allocation_id: a.id,
           event_id: a.event_id,
-          event_name: ev?.name ?? "Evento removido",
+          event_name: ev?.name ?? "Evento",
           event_status: ev?.status ?? "planned",
           location_id: a.current_location_id,
-          location_name: loc?.name ?? "Local não informado",
+          location_name: loc?.name ?? "Local",
           quantity: a.quantity,
+          status: a.status,
           allocated_at: a.allocated_at,
         };
       });
 
       return {
         ...equipment,
+        is_borrowed: isBorrowed,
+        owner_company_name: isBorrowed
+          ? companyMap.get(equipment.company_id)?.name ?? "Empresa Parceira"
+          : undefined,
+        borrowed_quantity: borrowedQty,
+        loaned_out_quantity: loanedOutQty,
+        reserved_quantity: reservedQty,
         allocated_quantity: allocatedQty,
         available_quantity: availableQty,
         active_positions: positions,
+        active_loans_out: outgoingLoans.map((l) => ({
+          loan_id: l.id,
+          borrower_company_id: l.borrower_company_id,
+          borrower_company_name:
+            companyMap.get(l.borrower_company_id)?.name ?? "Empresa",
+          quantity: l.quantity,
+          expected_return_date: l.expected_return_date,
+        })),
       };
     });
+
+    // Operador visualiza apenas equipamentos com reserva ou alocação ativa
+    if (this.actor.role === "operator") {
+      return result.filter(
+        (eq) => eq.reserved_quantity > 0 || eq.allocated_quantity > 0
+      );
+    }
+
+    return result;
   }
 
   async getEquipmentDetail(id: string): Promise<{
@@ -173,19 +515,25 @@ export class AlocaService {
       throw new DomainError("Equipamento não encontrado.", 404);
     }
 
-    const [logs, events, locations] = await Promise.all([
-      this.repo.listMovementLogs({ equipmentId: id }),
-      this.repo.listEvents(),
-      this.repo.listLocations(),
+    const [logs, events, locations, companies] = await Promise.all([
+      this.repo.listMovementLogs({
+        companyId: this.actor.companyId,
+        equipmentId: id,
+      }),
+      this.repo.listEvents(this.actor.companyId),
+      this.repo.listLocations(this.actor.companyId),
+      this.repo.listCompanies(),
     ]);
-
-    const equipmentMap = new Map([[equipment.id, equipment]]);
-    const eventMap = new Map(events.map((e) => [e.id, e]));
-    const locationMap = new Map(locations.map((l) => [l.id, l]));
 
     return {
       equipment,
-      movements: this.enrichLogs(logs, equipmentMap, eventMap, locationMap),
+      movements: this.enrichLogs(
+        logs,
+        new Map([[equipment.id, equipment]]),
+        new Map(events.map((e) => [e.id, e])),
+        new Map(locations.map((l) => [l.id, l])),
+        new Map(companies.map((c) => [c.id, c]))
+      ),
     };
   }
 
@@ -199,20 +547,54 @@ export class AlocaService {
     status: EquipmentStatus;
     brand?: string | null;
     model?: string | null;
-    base_location: string;
+    stock_location_id?: string | null;
+    base_location?: string;
     notes?: string | null;
   }): Promise<Equipment> {
-    const existing = await this.repo.getEquipmentByCode(input.code);
+    this.requirePermission(
+      this.perms.canManageEquipments,
+      "cadastrar equipamentos"
+    );
+    if (input.status === "retired") {
+      this.requirePermission(
+        this.perms.canRetireEquipment,
+        "dar baixa em equipamentos"
+      );
+    }
+
+    const existing = await this.repo.getEquipmentByCode(
+      this.actor.companyId,
+      input.code
+    );
     if (existing) {
       throw new DomainError(
-        `Já existe um equipamento cadastrado com o código "${input.code}".`,
+        `Já existe um equipamento cadastrado com o código "${input.code}" nesta empresa.`,
         409
       );
     }
 
-    const quantity = input.tracking_type === "unique" ? 1 : input.total_quantity;
+    let stockLocationId: string | null = input.stock_location_id || null;
+    let baseLocationName = input.base_location?.trim() || "Depósito Central";
+
+    if (stockLocationId) {
+      const stockLoc = await this.repo.getStockLocationById(stockLocationId);
+      if (!stockLoc || stockLoc.company_id !== this.actor.companyId) {
+        throw new DomainError("Local de estoque inválido para esta empresa.");
+      }
+      baseLocationName = stockLoc.name;
+    } else {
+      const defaultStocks = await this.repo.listStockLocations(
+        this.actor.companyId
+      );
+      if (defaultStocks[0] && !input.base_location?.trim()) {
+        stockLocationId = defaultStocks[0].id;
+        baseLocationName = defaultStocks[0].name;
+      }
+    }
 
     return this.repo.createEquipment({
+      company_id: this.actor.companyId,
+      stock_location_id: stockLocationId,
       code: input.code.trim().toUpperCase(),
       name: input.name.trim(),
       category: input.category.trim(),
@@ -221,11 +603,12 @@ export class AlocaService {
         input.tracking_type === "unique"
           ? input.serial_number?.trim() || null
           : null,
-      total_quantity: quantity,
+      total_quantity:
+        input.tracking_type === "unique" ? 1 : input.total_quantity,
       status: input.status,
       brand: input.brand?.trim() || null,
       model: input.model?.trim() || null,
-      base_location: input.base_location.trim() || "Depósito Central",
+      base_location: baseLocationName,
       notes: input.notes?.trim() || null,
     });
   }
@@ -242,34 +625,66 @@ export class AlocaService {
       status?: EquipmentStatus;
       brand?: string | null;
       model?: string | null;
+      stock_location_id?: string | null;
       base_location?: string;
       notes?: string | null;
       performed_by?: string;
     }
   ): Promise<Equipment> {
+    this.requirePermission(
+      this.perms.canManageEquipments,
+      "editar equipamentos"
+    );
+
     const current = await this.repo.getEquipmentById(id);
-    if (!current) {
-      throw new DomainError("Equipamento não encontrado.", 404);
+    if (!current || current.company_id !== this.actor.companyId) {
+      throw new DomainError(
+        "Equipamento não encontrado no inventário próprio desta empresa.",
+        404
+      );
+    }
+
+    if (patch.status === "retired" && current.status !== "retired") {
+      this.requirePermission(
+        this.perms.canRetireEquipment,
+        "dar baixa em equipamentos"
+      );
     }
 
     if (
       patch.code &&
       patch.code.trim().toLowerCase() !== current.code.trim().toLowerCase()
     ) {
-      const dup = await this.repo.getEquipmentByCode(patch.code);
+      const dup = await this.repo.getEquipmentByCode(
+        this.actor.companyId,
+        patch.code
+      );
       if (dup && dup.id !== id) {
         throw new DomainError(
-          `Já existe outro equipamento com o código "${patch.code}".`,
+          `Já existe outro equipamento com o código "${patch.code}" nesta empresa.`,
           409
         );
       }
     }
 
-    const activeAllocs = await this.repo.listAllocations({
-      equipmentId: id,
-      status: "allocated",
-    });
-    const allocatedQty = activeAllocs.reduce((sum, a) => sum + a.quantity, 0);
+    const [activeAllocs, activeLoans] = await Promise.all([
+      this.repo.listAllocations({
+        companyId: this.actor.companyId,
+        equipmentId: id,
+        statuses: ["reserved", "allocated"],
+      }),
+      this.repo.listLoans({
+        companyId: this.actor.companyId,
+        equipmentId: id,
+        status: "active",
+      }),
+    ]);
+
+    const committedQty =
+      activeAllocs.reduce((sum, a) => sum + a.quantity, 0) +
+      activeLoans
+        .filter((l) => l.owner_company_id === this.actor.companyId)
+        .reduce((sum, l) => sum + l.quantity, 0);
 
     const nextTrackingType = patch.tracking_type ?? current.tracking_type;
     const nextQty =
@@ -277,9 +692,9 @@ export class AlocaService {
         ? 1
         : (patch.total_quantity ?? current.total_quantity);
 
-    if (nextQty < allocatedQty) {
+    if (nextQty < committedQty) {
       throw new DomainError(
-        `Não é possível reduzir a quantidade para ${nextQty}: existem ${allocatedQty} unidade(s) atualmente alocada(s) em eventos.`,
+        `Não é possível reduzir a quantidade para ${nextQty}: existem ${committedQty} unidade(s) reservada(s), alocada(s) ou emprestada(s).`,
         409
       );
     }
@@ -288,12 +703,27 @@ export class AlocaService {
       patch.status &&
       patch.status !== "available" &&
       patch.status !== current.status &&
-      allocatedQty > 0
+      committedQty > 0
     ) {
       throw new DomainError(
-        `Não é possível alterar o status para "${patch.status}" enquanto houver ${allocatedQty} unidade(s) alocada(s) em eventos. Devolva-as primeiro.`,
+        `Não é possível alterar o status para "${patch.status}" enquanto houver ${committedQty} unidade(s) em eventos ou emprestadas.`,
         409
       );
+    }
+
+    let stockLocationId =
+      patch.stock_location_id !== undefined
+        ? patch.stock_location_id
+        : current.stock_location_id;
+    let baseLocation = patch.base_location?.trim() ?? current.base_location;
+
+    if (patch.stock_location_id) {
+      const sl = await this.repo.getStockLocationById(patch.stock_location_id);
+      if (!sl || sl.company_id !== this.actor.companyId) {
+        throw new DomainError("Local de estoque inválido.", 400);
+      }
+      stockLocationId = sl.id;
+      baseLocation = sl.name;
     }
 
     const updated = await this.repo.updateEquipment(id, {
@@ -317,7 +747,8 @@ export class AlocaService {
         patch.model !== undefined
           ? patch.model?.trim() || null
           : current.model,
-      base_location: patch.base_location?.trim() ?? current.base_location,
+      stock_location_id: stockLocationId,
+      base_location: baseLocation,
       notes:
         patch.notes !== undefined
           ? patch.notes?.trim() || null
@@ -326,15 +757,21 @@ export class AlocaService {
 
     if (patch.status && patch.status !== current.status) {
       await this.repo.createMovementLog({
+        company_id: this.actor.companyId,
         equipment_id: id,
-        action: "status_change",
+        action: patch.status === "retired" ? "retire" : "status_change",
         quantity: updated.total_quantity,
+        from_company_id: null,
+        to_company_id: null,
         from_event_id: null,
         from_location_id: null,
         to_event_id: null,
         to_location_id: null,
-        performed_by: patch.performed_by?.trim() || "Operador",
-        notes: `Status alterado de "${current.status}" para "${patch.status}"`,
+        performed_by: this.performer(patch.performed_by),
+        notes:
+          patch.status === "retired"
+            ? `Baixa patrimonial efetuada (${patch.notes?.trim() || "sem observação"})`
+            : `Status alterado de "${current.status}" para "${patch.status}"`,
       });
     }
 
@@ -342,17 +779,28 @@ export class AlocaService {
   }
 
   async deleteEquipment(id: string): Promise<void> {
+    this.requirePermission(this.perms.canDelete, "excluir equipamentos");
     const current = await this.repo.getEquipmentById(id);
-    if (!current) {
-      throw new DomainError("Equipamento não encontrado.", 404);
+    if (!current || current.company_id !== this.actor.companyId) {
+      throw new DomainError("Equipamento não encontrado nesta empresa.", 404);
     }
-    const activeAllocs = await this.repo.listAllocations({
-      equipmentId: id,
-      status: "allocated",
-    });
-    if (activeAllocs.length > 0) {
+
+    const [activeAllocs, activeLoans] = await Promise.all([
+      this.repo.listAllocations({
+        companyId: this.actor.companyId,
+        equipmentId: id,
+        statuses: ["reserved", "allocated"],
+      }),
+      this.repo.listLoans({
+        companyId: this.actor.companyId,
+        equipmentId: id,
+        status: "active",
+      }),
+    ]);
+
+    if (activeAllocs.length > 0 || activeLoans.length > 0) {
       throw new DomainError(
-        "Não é possível excluir um equipamento que ainda está alocado em um evento. Devolva-o antes.",
+        "Não é possível excluir equipamento com reservas, alocações ou empréstimos ativos.",
         409
       );
     }
@@ -360,67 +808,364 @@ export class AlocaService {
   }
 
   // ---------------------------------------------------------------------------
+  // Transfer & Loan Between Companies (Admin & Supervisor)
+  // ---------------------------------------------------------------------------
+  async transferEquipmentToCompany(
+    equipmentId: string,
+    input: {
+      to_company_id: string;
+      quantity?: number;
+      performed_by?: string;
+      notes?: string | null;
+    }
+  ): Promise<{ target_equipment_id: string }> {
+    this.requirePermission(
+      this.perms.canTransferBetweenCompanies,
+      "transferir equipamentos entre empresas"
+    );
+
+    const eq = await this.repo.getEquipmentById(equipmentId);
+    if (!eq || eq.company_id !== this.actor.companyId) {
+      throw new DomainError("Equipamento não pertence a esta empresa.", 404);
+    }
+    if (eq.status !== "available") {
+      throw new DomainError(
+        "Apenas equipamentos operacionais podem ser transferidos.",
+        409
+      );
+    }
+    if (input.to_company_id === this.actor.companyId) {
+      throw new DomainError(
+        "Escolha uma empresa de destino diferente da atual."
+      );
+    }
+
+    const destCompany = await this.repo.getCompanyById(input.to_company_id);
+    if (!destCompany) {
+      throw new DomainError("Empresa de destino não encontrada.", 404);
+    }
+
+    const [activeAllocs, activeLoans] = await Promise.all([
+      this.repo.listAllocations({
+        companyId: this.actor.companyId,
+        equipmentId,
+        statuses: ["reserved", "allocated"],
+      }),
+      this.repo.listLoans({
+        companyId: this.actor.companyId,
+        equipmentId,
+        status: "active",
+      }),
+    ]);
+
+    const committed =
+      activeAllocs.reduce((sum, a) => sum + a.quantity, 0) +
+      activeLoans
+        .filter((l) => l.owner_company_id === this.actor.companyId)
+        .reduce((sum, l) => sum + l.quantity, 0);
+    const available = eq.total_quantity - committed;
+    const qty =
+      eq.tracking_type === "unique" ? 1 : (input.quantity ?? available);
+
+    if (qty < 1 || qty > available) {
+      throw new DomainError(
+        `Quantidade indisponível para transferência. Livre na base: ${available}.`,
+        409
+      );
+    }
+
+    const targetId = await this.repo.transferEquipmentBetweenCompanies({
+      equipmentId,
+      toCompanyId: input.to_company_id,
+      quantity: qty,
+      performedBy: this.performer(input.performed_by),
+      notes: input.notes?.trim() || null,
+    });
+
+    return { target_equipment_id: targetId };
+  }
+
+  async listLoans(): Promise<EnrichedEquipmentLoan[]> {
+    const [loans, equipments, companies] = await Promise.all([
+      this.repo.listLoans({ companyId: this.actor.companyId }),
+      this.repo.listEquipments(this.actor.companyId),
+      this.repo.listCompanies(),
+    ]);
+
+    const eqMap = new Map(equipments.map((e) => [e.id, e]));
+    const compMap = new Map(companies.map((c) => [c.id, c]));
+
+    return loans.map((l) => {
+      const eq = eqMap.get(l.equipment_id);
+      return {
+        ...l,
+        equipment_code: eq?.code ?? "—",
+        equipment_name: eq?.name ?? "Equipamento",
+        equipment_tracking_type: eq?.tracking_type ?? "unique",
+        owner_company_name: compMap.get(l.owner_company_id)?.name ?? "Empresa",
+        borrower_company_name:
+          compMap.get(l.borrower_company_id)?.name ?? "Empresa",
+        direction:
+          l.owner_company_id === this.actor.companyId ? "outgoing" : "incoming",
+      };
+    });
+  }
+
+  async createLoan(input: {
+    equipment_id: string;
+    borrower_company_id: string;
+    quantity: number;
+    expected_return_date?: string | null;
+    performed_by?: string;
+    notes?: string | null;
+  }) {
+    this.requirePermission(
+      this.perms.canLoanBetweenCompanies,
+      "emprestar equipamentos para outras empresas"
+    );
+
+    const eq = await this.repo.getEquipmentById(input.equipment_id);
+    if (!eq || eq.company_id !== this.actor.companyId) {
+      throw new DomainError(
+        "Apenas equipamentos próprios desta empresa podem ser emprestados.",
+        404
+      );
+    }
+    if (eq.status !== "available") {
+      throw new DomainError(
+        "Apenas equipamentos operacionais podem ser emprestados.",
+        409
+      );
+    }
+    if (input.borrower_company_id === this.actor.companyId) {
+      throw new DomainError(
+        "Selecione uma empresa destinatária diferente da atual."
+      );
+    }
+
+    const destCompany = await this.repo.getCompanyById(input.borrower_company_id);
+    if (!destCompany) {
+      throw new DomainError("Empresa destinatária não encontrada.", 404);
+    }
+
+    const [activeAllocs, activeLoans] = await Promise.all([
+      this.repo.listAllocations({
+        companyId: this.actor.companyId,
+        equipmentId: eq.id,
+        statuses: ["reserved", "allocated"],
+      }),
+      this.repo.listLoans({
+        companyId: this.actor.companyId,
+        equipmentId: eq.id,
+        status: "active",
+      }),
+    ]);
+
+    const committed =
+      activeAllocs.reduce((sum, a) => sum + a.quantity, 0) +
+      activeLoans
+        .filter((l) => l.owner_company_id === this.actor.companyId)
+        .reduce((sum, l) => sum + l.quantity, 0);
+    const available = eq.total_quantity - committed;
+    const qty = eq.tracking_type === "unique" ? 1 : input.quantity;
+
+    if (qty < 1 || qty > available) {
+      throw new DomainError(
+        `Estoque insuficiente para empréstimo. Disponível: ${available}.`,
+        409
+      );
+    }
+
+    const loan = await this.repo.createLoan({
+      equipment_id: eq.id,
+      owner_company_id: this.actor.companyId,
+      borrower_company_id: input.borrower_company_id,
+      quantity: qty,
+      status: "active",
+      loaned_by: this.performer(input.performed_by),
+      expected_return_date: input.expected_return_date
+        ? new Date(input.expected_return_date).toISOString()
+        : null,
+      returned_at: null,
+      returned_by: null,
+      notes: input.notes?.trim() || null,
+    });
+
+    await this.repo.createMovementLog({
+      company_id: this.actor.companyId,
+      equipment_id: eq.id,
+      action: "loan_out",
+      quantity: qty,
+      from_company_id: this.actor.companyId,
+      to_company_id: input.borrower_company_id,
+      from_event_id: null,
+      from_location_id: null,
+      to_event_id: null,
+      to_location_id: null,
+      performed_by: this.performer(input.performed_by),
+      notes: input.notes?.trim() || `Emprestado para ${destCompany.name}`,
+    });
+
+    return loan;
+  }
+
+  async returnLoan(
+    loanId: string,
+    input: { performed_by?: string; notes?: string | null }
+  ) {
+    this.requirePermission(
+      this.perms.canLoanBetweenCompanies,
+      "registrar devolução de empréstimo"
+    );
+
+    const loan = await this.repo.getLoanById(loanId);
+    if (!loan || loan.status !== "active") {
+      throw new DomainError("Empréstimo ativo não encontrado.", 404);
+    }
+    if (
+      loan.owner_company_id !== this.actor.companyId &&
+      loan.borrower_company_id !== this.actor.companyId
+    ) {
+      throw new DomainError("Sem permissão sobre este empréstimo.", 403);
+    }
+
+    // Se a empresa tomadora estiver devolvendo, verifica se ainda está alocado em algum evento dela
+    if (loan.borrower_company_id === this.actor.companyId) {
+      const borrowerAllocs = await this.repo.listAllocations({
+        companyId: this.actor.companyId,
+        equipmentId: loan.equipment_id,
+        statuses: ["reserved", "allocated"],
+      });
+      if (borrowerAllocs.length > 0) {
+        throw new DomainError(
+          "Recolha ou cancele as reservas/alocações deste equipamento em seus eventos antes de devolver o empréstimo.",
+          409
+        );
+      }
+    }
+
+    const updated = await this.repo.updateLoan(loan.id, {
+      status: "returned",
+      returned_at: new Date().toISOString(),
+      returned_by: this.performer(input.performed_by),
+      notes: input.notes?.trim() || loan.notes,
+    });
+
+    await this.repo.createMovementLog({
+      company_id: this.actor.companyId,
+      equipment_id: loan.equipment_id,
+      action: "loan_return",
+      quantity: loan.quantity,
+      from_company_id: loan.borrower_company_id,
+      to_company_id: loan.owner_company_id,
+      from_event_id: null,
+      from_location_id: null,
+      to_event_id: null,
+      to_location_id: null,
+      performed_by: this.performer(input.performed_by),
+      notes: input.notes?.trim() || "Devolução de empréstimo concluída",
+    });
+
+    return updated;
+  }
+
+  // ---------------------------------------------------------------------------
   // Events & Event Locations
   // ---------------------------------------------------------------------------
   async listEventSummaries(): Promise<EventSummary[]> {
-    const [events, locations, activeAllocations] = await Promise.all([
-      this.repo.listEvents(),
-      this.repo.listLocations(),
-      this.repo.listAllocations({ status: "allocated" }),
+    const [events, locations, activeAllocs] = await Promise.all([
+      this.repo.listEvents(this.actor.companyId),
+      this.repo.listLocations(this.actor.companyId),
+      this.repo.listAllocations({
+        companyId: this.actor.companyId,
+        statuses: ["reserved", "allocated"],
+      }),
     ]);
 
     return events.map((event) => {
       const evLocations = locations.filter((l) => l.event_id === event.id);
-      const evAllocs = activeAllocations.filter((a) => a.event_id === event.id);
-      const uniqueEqIds = new Set(evAllocs.map((a) => a.equipment_id));
+      const evAllocs = activeAllocs.filter((a) => a.event_id === event.id);
+      const reservedUnits = evAllocs
+        .filter((a) => a.status === "reserved")
+        .reduce((sum, a) => sum + a.quantity, 0);
+      const allocated = evAllocs.filter((a) => a.status === "allocated");
+      const uniqueEqIds = new Set(allocated.map((a) => a.equipment_id));
       return {
         ...event,
         locations_count: evLocations.length,
+        reserved_units_count: reservedUnits,
         allocated_items_count: uniqueEqIds.size,
-        allocated_units_count: evAllocs.reduce((sum, a) => sum + a.quantity, 0),
+        allocated_units_count: allocated.reduce(
+          (sum, a) => sum + a.quantity,
+          0
+        ),
       };
     });
   }
 
   async getEventDetail(id: string): Promise<EventDetail> {
     const event = await this.repo.getEventById(id);
-    if (!event) {
-      throw new DomainError("Evento não encontrado.", 404);
+    if (!event || event.company_id !== this.actor.companyId) {
+      throw new DomainError("Evento não encontrado nesta empresa.", 404);
     }
 
-    const [locations, allocations, equipments, allEvents, allLocations, logs] =
-      await Promise.all([
-        this.repo.listLocations(id),
-        this.repo.listAllocations({ eventId: id, status: "allocated" }),
-        this.repo.listEquipments(),
-        this.repo.listEvents(),
-        this.repo.listLocations(),
-        this.repo.listMovementLogs({ eventId: id }),
-      ]);
+    const [
+      locations,
+      allEventAllocs,
+      equipments,
+      allEvents,
+      allLocations,
+      logs,
+      companies,
+    ] = await Promise.all([
+      this.repo.listLocations(this.actor.companyId, id),
+      this.repo.listAllocations({
+        companyId: this.actor.companyId,
+        eventId: id,
+      }),
+      this.repo.listEquipments(this.actor.companyId),
+      this.repo.listEvents(this.actor.companyId),
+      this.repo.listLocations(this.actor.companyId),
+      this.repo.listMovementLogs({
+        companyId: this.actor.companyId,
+        eventId: id,
+      }),
+      this.repo.listCompanies(),
+    ]);
 
     const equipmentMap = new Map(equipments.map((e) => [e.id, e]));
     const eventMap = new Map(allEvents.map((e) => [e.id, e]));
     const locationMap = new Map(allLocations.map((l) => [l.id, l]));
+    const companyMap = new Map(companies.map((c) => [c.id, c]));
 
-    const enrichedAllocations: EnrichedAllocation[] = allocations
-      .map((allocation) => {
-        const equipment = equipmentMap.get(allocation.equipment_id);
-        const location = locationMap.get(allocation.current_location_id);
-        if (!equipment || !location) return null;
-        return {
-          ...allocation,
-          equipment,
-          event,
-          location,
-        };
-      })
-      .filter((item): item is EnrichedAllocation => item !== null);
+    const enrich = (items: Allocation[]): EnrichedAllocation[] =>
+      items
+        .map((allocation) => {
+          const equipment = equipmentMap.get(allocation.equipment_id);
+          const location = locationMap.get(allocation.current_location_id);
+          if (!equipment || !location) return null;
+          return { ...allocation, equipment, event, location };
+        })
+        .filter((item): item is EnrichedAllocation => item !== null);
 
     return {
       ...event,
       locations,
-      allocations: enrichedAllocations,
-      movements: this.enrichLogs(logs, equipmentMap, eventMap, locationMap),
+      allocations: enrich(
+        allEventAllocs.filter(
+          (a) => a.status === "reserved" || a.status === "allocated"
+        )
+      ),
+      returned_allocations: enrich(
+        allEventAllocs.filter((a) => a.status === "returned")
+      ),
+      movements: this.enrichLogs(
+        logs,
+        equipmentMap,
+        eventMap,
+        locationMap,
+        companyMap
+      ),
     };
   }
 
@@ -438,6 +1183,8 @@ export class AlocaService {
       responsible_person?: string | null;
     }>;
   }): Promise<EventDetail> {
+    this.requirePermission(this.perms.canManageEvents, "cadastrar eventos");
+
     if (
       new Date(input.end_date).getTime() < new Date(input.start_date).getTime()
     ) {
@@ -447,6 +1194,7 @@ export class AlocaService {
     }
 
     const event = await this.repo.createEvent({
+      company_id: this.actor.companyId,
       name: input.name.trim(),
       client_name: input.client_name?.trim() || null,
       venue_name: input.venue_name.trim(),
@@ -469,10 +1217,11 @@ export class AlocaService {
 
     const seen = new Set<string>();
     for (const loc of locationsToCreate) {
-      const normalized = loc.name.trim().toLowerCase();
-      if (!normalized || seen.has(normalized)) continue;
-      seen.add(normalized);
+      const norm = loc.name.trim().toLowerCase();
+      if (!norm || seen.has(norm)) continue;
+      seen.add(norm);
       await this.repo.createLocation({
+        company_id: this.actor.companyId,
         event_id: event.id,
         name: loc.name.trim(),
         description: loc.description?.trim() || null,
@@ -495,9 +1244,11 @@ export class AlocaService {
       notes?: string | null;
     }
   ): Promise<EventRecord> {
+    this.requirePermission(this.perms.canManageEvents, "editar eventos");
+
     const current = await this.repo.getEventById(id);
-    if (!current) {
-      throw new DomainError("Evento não encontrado.", 404);
+    if (!current || current.company_id !== this.actor.companyId) {
+      throw new DomainError("Evento não encontrado nesta empresa.", 404);
     }
 
     const startDate = patch.start_date
@@ -519,13 +1270,14 @@ export class AlocaService {
       patch.status !== current.status
     ) {
       const activeAllocs = await this.repo.listAllocations({
+        companyId: this.actor.companyId,
         eventId: id,
-        status: "allocated",
+        statuses: ["reserved", "allocated"],
       });
       if (activeAllocs.length > 0) {
         const totalUnits = activeAllocs.reduce((sum, a) => sum + a.quantity, 0);
         throw new DomainError(
-          `Este evento ainda possui ${totalUnits} unidade(s) alocada(s). Devolva os equipamentos ao depósito ou transfira para outro evento antes de encerrar.`,
+          `Este evento ainda possui ${totalUnits} unidade(s) reservada(s) ou alocada(s). Confira e recolha os equipamentos antes de encerrar.`,
           409
         );
       }
@@ -549,17 +1301,19 @@ export class AlocaService {
   }
 
   async deleteEvent(id: string): Promise<void> {
+    this.requirePermission(this.perms.canDelete, "excluir eventos");
     const current = await this.repo.getEventById(id);
-    if (!current) {
-      throw new DomainError("Evento não encontrado.", 404);
+    if (!current || current.company_id !== this.actor.companyId) {
+      throw new DomainError("Evento não encontrado nesta empresa.", 404);
     }
     const activeAllocs = await this.repo.listAllocations({
+      companyId: this.actor.companyId,
       eventId: id,
-      status: "allocated",
+      statuses: ["reserved", "allocated"],
     });
     if (activeAllocs.length > 0) {
       throw new DomainError(
-        "Não é possível excluir um evento com equipamentos ainda alocados. Devolva ou transfira os itens antes.",
+        "Não é possível excluir um evento com equipamentos reservados ou alocados.",
         409
       );
     }
@@ -574,16 +1328,21 @@ export class AlocaService {
       responsible_person?: string | null;
     }
   ): Promise<EventLocation> {
+    this.requirePermission(
+      this.perms.canManageEvents,
+      "cadastrar locais do evento"
+    );
     const event = await this.repo.getEventById(eventId);
-    if (!event) {
-      throw new DomainError("Evento não encontrado.", 404);
+    if (!event || event.company_id !== this.actor.companyId) {
+      throw new DomainError("Evento não encontrado nesta empresa.", 404);
     }
 
-    const existing = await this.repo.listLocations(eventId);
-    const dup = existing.find(
-      (l) => l.name.trim().toLowerCase() === input.name.trim().toLowerCase()
-    );
-    if (dup) {
+    const existing = await this.repo.listLocations(this.actor.companyId, eventId);
+    if (
+      existing.some(
+        (l) => l.name.trim().toLowerCase() === input.name.trim().toLowerCase()
+      )
+    ) {
       throw new DomainError(
         `Já existe um local chamado "${input.name.trim()}" neste evento.`,
         409
@@ -591,6 +1350,7 @@ export class AlocaService {
     }
 
     return this.repo.createLocation({
+      company_id: this.actor.companyId,
       event_id: eventId,
       name: input.name.trim(),
       description: input.description?.trim() || null,
@@ -607,27 +1367,14 @@ export class AlocaService {
       responsible_person?: string | null;
     }
   ): Promise<EventLocation> {
+    this.requirePermission(this.perms.canManageEvents, "editar locais do evento");
     const loc = await this.repo.getLocationById(locationId);
-    if (!loc || loc.event_id !== eventId) {
-      throw new DomainError("Local não encontrado neste evento.", 404);
-    }
-
     if (
-      patch.name &&
-      patch.name.trim().toLowerCase() !== loc.name.trim().toLowerCase()
+      !loc ||
+      loc.event_id !== eventId ||
+      loc.company_id !== this.actor.companyId
     ) {
-      const existing = await this.repo.listLocations(eventId);
-      const dup = existing.find(
-        (l) =>
-          l.id !== locationId &&
-          l.name.trim().toLowerCase() === patch.name!.trim().toLowerCase()
-      );
-      if (dup) {
-        throw new DomainError(
-          `Já existe outro local chamado "${patch.name.trim()}" neste evento.`,
-          409
-        );
-      }
+      throw new DomainError("Local não encontrado neste evento.", 404);
     }
 
     return this.repo.updateLocation(locationId, {
@@ -644,21 +1391,24 @@ export class AlocaService {
   }
 
   async deleteEventLocation(eventId: string, locationId: string): Promise<void> {
+    this.requirePermission(this.perms.canDelete, "excluir locais do evento");
     const loc = await this.repo.getLocationById(locationId);
-    if (!loc || loc.event_id !== eventId) {
+    if (
+      !loc ||
+      loc.event_id !== eventId ||
+      loc.company_id !== this.actor.companyId
+    ) {
       throw new DomainError("Local não encontrado neste evento.", 404);
     }
 
     const activeAllocs = await this.repo.listAllocations({
+      companyId: this.actor.companyId,
       eventId,
-      status: "allocated",
+      statuses: ["reserved", "allocated"],
     });
-    const inLocation = activeAllocs.filter(
-      (a) => a.current_location_id === locationId
-    );
-    if (inLocation.length > 0) {
+    if (activeAllocs.some((a) => a.current_location_id === locationId)) {
       throw new DomainError(
-        "Não é possível excluir um local que possui equipamentos alocados no momento. Movimente os itens para outro local antes.",
+        "Não é possível excluir um local que possui equipamentos reservados ou alocados.",
         409
       );
     }
@@ -667,131 +1417,225 @@ export class AlocaService {
   }
 
   // ---------------------------------------------------------------------------
-  // Allocations & Movements (Core Domain Logic)
+  // Reserve, Allocate, Confirm, Move, Transfer, Post-Event Check-in
   // ---------------------------------------------------------------------------
   async allocateEquipment(input: {
     equipment_id: string;
     event_id: string;
     location_id: string;
     quantity: number;
-    performed_by: string;
+    mode?: "reserve" | "allocate";
+    performed_by?: string;
     notes?: string | null;
   }): Promise<Allocation> {
-    const [equipment, event, location] = await Promise.all([
+    const mode = input.mode ?? "allocate";
+    this.requirePermission(
+      mode === "reserve" ? this.perms.canReserve : this.perms.canAllocate,
+      mode === "reserve" ? "reservar equipamentos" : "alocar equipamentos"
+    );
+
+    const [equipment, event, location, activeLoans] = await Promise.all([
       this.repo.getEquipmentById(input.equipment_id),
       this.repo.getEventById(input.event_id),
       this.repo.getLocationById(input.location_id),
+      this.repo.listLoans({
+        companyId: this.actor.companyId,
+        equipmentId: input.equipment_id,
+        status: "active",
+      }),
     ]);
 
     if (!equipment) throw new DomainError("Equipamento não encontrado.", 404);
-    if (!event) throw new DomainError("Evento não encontrado.", 404);
-    if (!location || location.event_id !== event.id) {
+
+    const isOwn = equipment.company_id === this.actor.companyId;
+    const borrowedQty = activeLoans
+      .filter((l) => l.borrower_company_id === this.actor.companyId)
+      .reduce((sum, l) => sum + l.quantity, 0);
+    const loanedOutQty = activeLoans
+      .filter((l) => l.owner_company_id === this.actor.companyId)
+      .reduce((sum, l) => sum + l.quantity, 0);
+
+    if (!isOwn && borrowedQty === 0) {
       throw new DomainError(
-        "Local selecionado não pertence ao evento informado.",
-        400
+        "Este equipamento não pertence nem está emprestado à sua empresa.",
+        403
       );
     }
 
+    if (!event || event.company_id !== this.actor.companyId) {
+      throw new DomainError("Evento não encontrado nesta empresa.", 404);
+    }
+    if (!location || location.event_id !== event.id) {
+      throw new DomainError("Local não pertence ao evento selecionado.", 400);
+    }
     if (equipment.status !== "available") {
       throw new DomainError(
-        `Equipamento "${equipment.code} - ${equipment.name}" está em status "${equipment.status}" e não pode ser alocado.`,
+        `Equipamento "${equipment.code}" está "${equipment.status}" e não pode ser utilizado.`,
         409
       );
     }
-
     if (event.status === "completed" || event.status === "cancelled") {
       throw new DomainError(
-        "Não é possível alocar equipamentos em eventos concluídos ou cancelados.",
+        "Não é possível reservar ou alocar em eventos concluídos ou cancelados.",
         409
       );
     }
 
     const qty = equipment.tracking_type === "unique" ? 1 : input.quantity;
-    if (qty < 1) {
-      throw new DomainError("A quantidade deve ser pelo menos 1.");
-    }
-
     const activeAllocs = await this.repo.listAllocations({
+      companyId: this.actor.companyId,
       equipmentId: equipment.id,
-      status: "allocated",
+      statuses: ["reserved", "allocated"],
     });
-    const alreadyAllocated = activeAllocs.reduce((sum, a) => sum + a.quantity, 0);
-    const availableQty = equipment.total_quantity - alreadyAllocated;
+    const alreadyCommitted = activeAllocs.reduce((sum, a) => sum + a.quantity, 0);
+    const totalCapacity = isOwn
+      ? equipment.total_quantity - loanedOutQty
+      : borrowedQty;
+    const availableQty = totalCapacity - alreadyCommitted;
 
     if (qty > availableQty) {
-      if (equipment.tracking_type === "unique" && activeAllocs.length > 0) {
-        const currentAlloc = activeAllocs[0];
-        const [curEvent, curLoc] = await Promise.all([
-          this.repo.getEventById(currentAlloc.event_id),
-          this.repo.getLocationById(currentAlloc.current_location_id),
-        ]);
-        throw new DomainError(
-          `Equipamento "${equipment.code}" já está alocado em "${curEvent?.name ?? "outro evento"}" (${curLoc?.name ?? "local atual"}). Use "Transferir entre Eventos" ou devolva-o primeiro.`,
-          409
-        );
-      }
       throw new DomainError(
-        `Estoque insuficiente para "${equipment.code}". Disponível: ${availableQty}, solicitado: ${qty}.`,
+        `Estoque insuficiente para "${equipment.code}". Disponível: ${Math.max(0, availableQty)}, solicitado: ${qty}.`,
         409
       );
     }
 
-    // Merge if same equipment already has an active allocation at exact same event+location
+    const targetStatus = mode === "reserve" ? "reserved" : "allocated";
     const existingSameSpot = activeAllocs.find(
       (a) =>
-        a.event_id === event.id && a.current_location_id === location.id
+        a.event_id === event.id &&
+        a.current_location_id === location.id &&
+        a.status === targetStatus
     );
 
+    const who = this.performer(input.performed_by);
     let result: Allocation;
+
     if (existingSameSpot) {
       result = await this.repo.updateAllocation(existingSameSpot.id, {
         quantity: existingSameSpot.quantity + qty,
-        assigned_by: input.performed_by.trim() || existingSameSpot.assigned_by,
+        assigned_by: who,
         notes: input.notes?.trim() || existingSameSpot.notes,
       });
     } else {
       result = await this.repo.createAllocation({
+        company_id: this.actor.companyId,
         equipment_id: equipment.id,
         event_id: event.id,
         current_location_id: location.id,
         quantity: qty,
-        status: "allocated",
-        assigned_by: input.performed_by.trim() || "Operador",
+        status: targetStatus,
+        assigned_by: who,
         notes: input.notes?.trim() || null,
         returned_at: null,
+        return_condition: null,
+        return_notes: null,
+        checked_by: null,
+        checked_at: null,
       });
     }
 
     await this.repo.createMovementLog({
+      company_id: this.actor.companyId,
       equipment_id: equipment.id,
-      action: "allocate",
+      action: mode === "reserve" ? "reserve" : "allocate",
       quantity: qty,
+      from_company_id: null,
+      to_company_id: null,
       from_event_id: null,
       from_location_id: null,
       to_event_id: event.id,
       to_location_id: location.id,
-      performed_by: input.performed_by.trim() || "Operador",
+      performed_by: who,
       notes: input.notes?.trim() || null,
     });
 
     return result;
   }
 
-  /**
-   * Moves an equipment (full or partial quantity for bulk lots) to another location
-   * within the SAME event, preserving full movement history.
-   */
+  async confirmReservation(
+    allocationId: string,
+    input: { to_location_id?: string; performed_by?: string; notes?: string | null }
+  ): Promise<Allocation> {
+    this.requirePermission(
+      this.perms.canAllocate,
+      "efetivar reservas em alocações"
+    );
+
+    const allocation = await this.repo.getAllocationById(allocationId);
+    if (
+      !allocation ||
+      allocation.company_id !== this.actor.companyId ||
+      allocation.status !== "reserved"
+    ) {
+      throw new DomainError("Reserva ativa não encontrada.", 404);
+    }
+
+    const destLocationId = input.to_location_id || allocation.current_location_id;
+    const destLoc = await this.repo.getLocationById(destLocationId);
+    if (!destLoc || destLoc.event_id !== allocation.event_id) {
+      throw new DomainError("Local de destino inválido para este evento.", 400);
+    }
+
+    const who = this.performer(input.performed_by);
+    const updated = await this.repo.updateAllocation(allocation.id, {
+      status: "allocated",
+      current_location_id: destLocationId,
+      assigned_by: who,
+      notes: input.notes?.trim() || allocation.notes,
+    });
+
+    await this.repo.createMovementLog({
+      company_id: this.actor.companyId,
+      equipment_id: allocation.equipment_id,
+      action: "allocate",
+      quantity: allocation.quantity,
+      from_company_id: null,
+      to_company_id: null,
+      from_event_id: allocation.event_id,
+      from_location_id: allocation.current_location_id,
+      to_event_id: allocation.event_id,
+      to_location_id: destLocationId,
+      performed_by: who,
+      notes: input.notes?.trim() || "Reserva confirmada e alocada em campo",
+    });
+
+    return updated;
+  }
+
+  async cancelReservation(allocationId: string): Promise<void> {
+    this.requirePermission(this.perms.canDelete, "excluir/cancelar reservas");
+    const allocation = await this.repo.getAllocationById(allocationId);
+    if (
+      !allocation ||
+      allocation.company_id !== this.actor.companyId ||
+      allocation.status !== "reserved"
+    ) {
+      throw new DomainError("Reserva não encontrada.", 404);
+    }
+    await this.repo.deleteAllocation(allocation.id);
+  }
+
   async moveAllocationLocation(
     allocationId: string,
     input: {
       to_location_id: string;
       quantity?: number;
-      performed_by: string;
+      performed_by?: string;
       notes?: string | null;
     }
   ): Promise<Allocation> {
+    this.requirePermission(
+      this.perms.canAllocate,
+      "movimentar equipamentos entre locais"
+    );
+
     const allocation = await this.repo.getAllocationById(allocationId);
-    if (!allocation || allocation.status !== "allocated") {
+    if (
+      !allocation ||
+      allocation.company_id !== this.actor.companyId ||
+      allocation.status !== "allocated"
+    ) {
       throw new DomainError("Alocação ativa não encontrada.", 404);
     }
 
@@ -802,124 +1646,124 @@ export class AlocaService {
 
     if (!equipment) throw new DomainError("Equipamento não encontrado.", 404);
     if (!destLocation || destLocation.event_id !== allocation.event_id) {
-      throw new DomainError(
-        "O local de destino deve pertencer ao mesmo evento.",
-        400
-      );
+      throw new DomainError("Local de destino deve pertencer ao mesmo evento.");
     }
-
     if (destLocation.id === allocation.current_location_id) {
-      throw new DomainError(
-        "O equipamento já se encontra neste local.",
-        400
-      );
+      throw new DomainError("O equipamento já se encontra neste local.");
     }
 
     const moveQty =
       equipment.tracking_type === "unique"
         ? 1
         : (input.quantity ?? allocation.quantity);
-
     if (moveQty < 1 || moveQty > allocation.quantity) {
       throw new DomainError(
-        `Quantidade inválida para movimentação. Disponível neste local: ${allocation.quantity}.`,
-        400
+        `Quantidade inválida. Disponível neste local: ${allocation.quantity}.`
       );
     }
 
     const eventAllocs = await this.repo.listAllocations({
+      companyId: this.actor.companyId,
       eventId: allocation.event_id,
       equipmentId: allocation.equipment_id,
-      status: "allocated",
+      statuses: ["allocated"],
     });
     const existingDest = eventAllocs.find(
       (a) => a.current_location_id === destLocation.id
     );
 
     const fromLocationId = allocation.current_location_id;
+    const who = this.performer(input.performed_by);
     let targetAllocation: Allocation;
 
     if (moveQty === allocation.quantity) {
-      // Full move
       if (existingDest) {
         targetAllocation = await this.repo.updateAllocation(existingDest.id, {
           quantity: existingDest.quantity + moveQty,
-          assigned_by: input.performed_by.trim() || existingDest.assigned_by,
+          assigned_by: who,
           notes: input.notes?.trim() || existingDest.notes,
         });
         await this.repo.deleteAllocation(allocation.id);
       } else {
         targetAllocation = await this.repo.updateAllocation(allocation.id, {
           current_location_id: destLocation.id,
-          assigned_by: input.performed_by.trim() || allocation.assigned_by,
+          assigned_by: who,
           notes: input.notes?.trim() || allocation.notes,
         });
       }
     } else {
-      // Partial move (split bulk lot across multiple locations in same event)
       await this.repo.updateAllocation(allocation.id, {
         quantity: allocation.quantity - moveQty,
       });
-
       if (existingDest) {
         targetAllocation = await this.repo.updateAllocation(existingDest.id, {
           quantity: existingDest.quantity + moveQty,
-          assigned_by: input.performed_by.trim() || existingDest.assigned_by,
+          assigned_by: who,
           notes: input.notes?.trim() || existingDest.notes,
         });
       } else {
         targetAllocation = await this.repo.createAllocation({
+          company_id: this.actor.companyId,
           equipment_id: allocation.equipment_id,
           event_id: allocation.event_id,
           current_location_id: destLocation.id,
           quantity: moveQty,
           status: "allocated",
-          assigned_by: input.performed_by.trim() || "Operador",
+          assigned_by: who,
           notes: input.notes?.trim() || null,
           returned_at: null,
+          return_condition: null,
+          return_notes: null,
+          checked_by: null,
+          checked_at: null,
         });
       }
     }
 
     await this.repo.createMovementLog({
+      company_id: this.actor.companyId,
       equipment_id: allocation.equipment_id,
       action: "move_location",
       quantity: moveQty,
+      from_company_id: null,
+      to_company_id: null,
       from_event_id: allocation.event_id,
       from_location_id: fromLocationId,
       to_event_id: allocation.event_id,
       to_location_id: destLocation.id,
-      performed_by: input.performed_by.trim() || "Operador",
+      performed_by: who,
       notes: input.notes?.trim() || null,
     });
 
     return targetAllocation;
   }
 
-  /**
-   * Transfers an equipment (full or partial quantity for bulk lots) directly from one
-   * event to another event and destination location.
-   */
   async transferAllocationToEvent(
     allocationId: string,
     input: {
       to_event_id: string;
       to_location_id: string;
       quantity?: number;
-      performed_by: string;
+      performed_by?: string;
       notes?: string | null;
     }
   ): Promise<Allocation> {
+    this.requirePermission(
+      this.perms.canAllocate,
+      "transferir equipamentos entre eventos"
+    );
+
     const allocation = await this.repo.getAllocationById(allocationId);
-    if (!allocation || allocation.status !== "allocated") {
+    if (
+      !allocation ||
+      allocation.company_id !== this.actor.companyId ||
+      allocation.status !== "allocated"
+    ) {
       throw new DomainError("Alocação ativa não encontrada.", 404);
     }
 
     if (input.to_event_id === allocation.event_id) {
-      throw new DomainError(
-        "Para mover dentro do mesmo evento, use a ação de troca de local.",
-        400
-      );
+      throw new DomainError("Use a troca de local para o mesmo evento.");
     }
 
     const [equipment, destEvent, destLocation] = await Promise.all([
@@ -929,36 +1773,32 @@ export class AlocaService {
     ]);
 
     if (!equipment) throw new DomainError("Equipamento não encontrado.", 404);
-    if (!destEvent) throw new DomainError("Evento de destino não encontrado.", 404);
+    if (!destEvent || destEvent.company_id !== this.actor.companyId) {
+      throw new DomainError("Evento de destino não encontrado.", 404);
+    }
     if (destEvent.status === "completed" || destEvent.status === "cancelled") {
       throw new DomainError(
-        "Não é possível transferir equipamentos para eventos concluídos ou cancelados.",
+        "Não é possível transferir para eventos concluídos ou cancelados.",
         409
       );
     }
     if (!destLocation || destLocation.event_id !== destEvent.id) {
-      throw new DomainError(
-        "Local de destino não pertence ao evento selecionado.",
-        400
-      );
+      throw new DomainError("Local não pertence ao evento de destino.");
     }
 
     const transferQty =
       equipment.tracking_type === "unique"
         ? 1
         : (input.quantity ?? allocation.quantity);
-
     if (transferQty < 1 || transferQty > allocation.quantity) {
-      throw new DomainError(
-        `Quantidade inválida para transferência. Disponível nesta alocação: ${allocation.quantity}.`,
-        400
-      );
+      throw new DomainError("Quantidade inválida para transferência.");
     }
 
     const destEventAllocs = await this.repo.listAllocations({
+      companyId: this.actor.companyId,
       eventId: destEvent.id,
       equipmentId: allocation.equipment_id,
-      status: "allocated",
+      statuses: ["allocated"],
     });
     const existingDest = destEventAllocs.find(
       (a) => a.current_location_id === destLocation.id
@@ -966,13 +1806,14 @@ export class AlocaService {
 
     const fromEventId = allocation.event_id;
     const fromLocationId = allocation.current_location_id;
+    const who = this.performer(input.performed_by);
     let targetAllocation: Allocation;
 
     if (transferQty === allocation.quantity) {
       if (existingDest) {
         targetAllocation = await this.repo.updateAllocation(existingDest.id, {
           quantity: existingDest.quantity + transferQty,
-          assigned_by: input.performed_by.trim() || existingDest.assigned_by,
+          assigned_by: who,
           notes: input.notes?.trim() || existingDest.notes,
         });
         await this.repo.deleteAllocation(allocation.id);
@@ -980,7 +1821,7 @@ export class AlocaService {
         targetAllocation = await this.repo.updateAllocation(allocation.id, {
           event_id: destEvent.id,
           current_location_id: destLocation.id,
-          assigned_by: input.performed_by.trim() || allocation.assigned_by,
+          assigned_by: who,
           notes: input.notes?.trim() || allocation.notes,
         });
       }
@@ -988,36 +1829,43 @@ export class AlocaService {
       await this.repo.updateAllocation(allocation.id, {
         quantity: allocation.quantity - transferQty,
       });
-
       if (existingDest) {
         targetAllocation = await this.repo.updateAllocation(existingDest.id, {
           quantity: existingDest.quantity + transferQty,
-          assigned_by: input.performed_by.trim() || existingDest.assigned_by,
+          assigned_by: who,
           notes: input.notes?.trim() || existingDest.notes,
         });
       } else {
         targetAllocation = await this.repo.createAllocation({
+          company_id: this.actor.companyId,
           equipment_id: allocation.equipment_id,
           event_id: destEvent.id,
           current_location_id: destLocation.id,
           quantity: transferQty,
           status: "allocated",
-          assigned_by: input.performed_by.trim() || "Operador",
+          assigned_by: who,
           notes: input.notes?.trim() || null,
           returned_at: null,
+          return_condition: null,
+          return_notes: null,
+          checked_by: null,
+          checked_at: null,
         });
       }
     }
 
     await this.repo.createMovementLog({
+      company_id: this.actor.companyId,
       equipment_id: allocation.equipment_id,
       action: "transfer_event",
       quantity: transferQty,
+      from_company_id: null,
+      to_company_id: null,
       from_event_id: fromEventId,
       from_location_id: fromLocationId,
       to_event_id: destEvent.id,
       to_location_id: destLocation.id,
-      performed_by: input.performed_by.trim() || "Operador",
+      performed_by: who,
       notes: input.notes?.trim() || null,
     });
 
@@ -1025,19 +1873,32 @@ export class AlocaService {
   }
 
   /**
-   * Returns equipment (full or partial quantity for bulk lots) back to base inventory.
+   * Conferência e recolhimento pós-evento (permitido para Admin, Supervisor e Operador).
    */
   async returnAllocation(
     allocationId: string,
     input: {
       quantity?: number;
-      performed_by: string;
+      return_condition?: ReturnCondition;
+      performed_by?: string;
       notes?: string | null;
     }
   ): Promise<{ returned_quantity: number; remaining_quantity: number }> {
+    this.requirePermission(
+      this.perms.canCheckInPostEvent,
+      "conferir e recolher equipamentos"
+    );
+
     const allocation = await this.repo.getAllocationById(allocationId);
-    if (!allocation || allocation.status !== "allocated") {
-      throw new DomainError("Alocação ativa não encontrada.", 404);
+    if (
+      !allocation ||
+      allocation.company_id !== this.actor.companyId ||
+      allocation.status !== "allocated"
+    ) {
+      throw new DomainError(
+        "Alocação em campo não encontrada para recolhimento.",
+        404
+      );
     }
 
     const equipment = await this.repo.getEquipmentById(allocation.equipment_id);
@@ -1047,37 +1908,58 @@ export class AlocaService {
       equipment.tracking_type === "unique"
         ? 1
         : (input.quantity ?? allocation.quantity);
-
     if (returnQty < 1 || returnQty > allocation.quantity) {
       throw new DomainError(
-        `Quantidade inválida para devolução. Alocado neste local: ${allocation.quantity}.`,
-        400
+        `Quantidade inválida para recolhimento. Alocado neste local: ${allocation.quantity}.`
       );
     }
 
+    const condition = input.return_condition ?? "ok";
+    const who = this.performer(input.performed_by);
+    const now = new Date().toISOString();
     const remainingQty = allocation.quantity - returnQty;
 
     if (remainingQty === 0) {
       await this.repo.updateAllocation(allocation.id, {
         status: "returned",
-        returned_at: new Date().toISOString(),
+        returned_at: now,
+        return_condition: condition,
+        return_notes: input.notes?.trim() || null,
+        checked_by: who,
+        checked_at: now,
       });
     } else {
       await this.repo.updateAllocation(allocation.id, {
         quantity: remainingQty,
+        return_condition: condition,
+        return_notes: input.notes?.trim() || null,
+        checked_by: who,
+        checked_at: now,
       });
     }
 
+    const condLabel =
+      condition === "ok"
+        ? "Conferência OK"
+        : condition === "damaged"
+          ? "AVARIADO — requer manutenção"
+          : "FALTANDO ACESSÓRIOS";
+
     await this.repo.createMovementLog({
+      company_id: this.actor.companyId,
       equipment_id: allocation.equipment_id,
       action: "return",
       quantity: returnQty,
+      from_company_id: null,
+      to_company_id: null,
       from_event_id: allocation.event_id,
       from_location_id: allocation.current_location_id,
       to_event_id: null,
       to_location_id: null,
-      performed_by: input.performed_by.trim() || "Operador",
-      notes: input.notes?.trim() || null,
+      performed_by: who,
+      notes: input.notes?.trim()
+        ? `[${condLabel}] ${input.notes.trim()}`
+        : `[${condLabel}]`,
     });
 
     return {
@@ -1087,53 +1969,67 @@ export class AlocaService {
   }
 
   // ---------------------------------------------------------------------------
-  // Movement Logs (Audit Trail)
+  // Movement Logs
   // ---------------------------------------------------------------------------
   async listMovementLogs(filters?: {
     equipmentId?: string;
     eventId?: string;
     limit?: number;
   }): Promise<EnrichedMovementLog[]> {
-    const [logs, equipments, events, locations] = await Promise.all([
-      this.repo.listMovementLogs(filters),
-      this.repo.listEquipments(),
-      this.repo.listEvents(),
-      this.repo.listLocations(),
+    const [logs, equipments, events, locations, companies] = await Promise.all([
+      this.repo.listMovementLogs({
+        companyId: this.actor.companyId,
+        equipmentId: filters?.equipmentId,
+        eventId: filters?.eventId,
+        limit: filters?.limit,
+      }),
+      this.repo.listEquipments(this.actor.companyId),
+      this.repo.listEvents(this.actor.companyId),
+      this.repo.listLocations(this.actor.companyId),
+      this.repo.listCompanies(),
     ]);
 
-    const equipmentMap = new Map(equipments.map((e) => [e.id, e]));
-    const eventMap = new Map(events.map((e) => [e.id, e]));
-    const locationMap = new Map(locations.map((l) => [l.id, l]));
-
-    return this.enrichLogs(logs, equipmentMap, eventMap, locationMap);
+    return this.enrichLogs(
+      logs,
+      new Map(equipments.map((e) => [e.id, e])),
+      new Map(events.map((e) => [e.id, e])),
+      new Map(locations.map((l) => [l.id, l])),
+      new Map(companies.map((c) => [c.id, c]))
+    );
   }
 
   private enrichLogs(
     logs: Awaited<ReturnType<AlocaRepository["listMovementLogs"]>>,
     equipmentMap: Map<string, Equipment>,
     eventMap: Map<string, EventRecord>,
-    locationMap: Map<string, EventLocation>
+    locationMap: Map<string, EventLocation>,
+    companyMap: Map<string, Company>
   ): EnrichedMovementLog[] {
     return logs.map((log) => {
       const eq = equipmentMap.get(log.equipment_id);
-      const fromEv = log.from_event_id ? eventMap.get(log.from_event_id) : null;
-      const fromLoc = log.from_location_id
-        ? locationMap.get(log.from_location_id)
-        : null;
-      const toEv = log.to_event_id ? eventMap.get(log.to_event_id) : null;
-      const toLoc = log.to_location_id
-        ? locationMap.get(log.to_location_id)
-        : null;
-
       return {
         ...log,
         equipment_code: eq?.code ?? "—",
-        equipment_name: eq?.name ?? "Equipamento removido",
+        equipment_name: eq?.name ?? "Equipamento",
         equipment_tracking_type: eq?.tracking_type ?? "unique",
-        from_event_name: fromEv?.name ?? null,
-        from_location_name: fromLoc?.name ?? null,
-        to_event_name: toEv?.name ?? null,
-        to_location_name: toLoc?.name ?? null,
+        from_company_name: log.from_company_id
+          ? companyMap.get(log.from_company_id)?.name ?? null
+          : null,
+        to_company_name: log.to_company_id
+          ? companyMap.get(log.to_company_id)?.name ?? null
+          : null,
+        from_event_name: log.from_event_id
+          ? eventMap.get(log.from_event_id)?.name ?? null
+          : null,
+        from_location_name: log.from_location_id
+          ? locationMap.get(log.from_location_id)?.name ?? null
+          : null,
+        to_event_name: log.to_event_id
+          ? eventMap.get(log.to_event_id)?.name ?? null
+          : null,
+        to_location_name: log.to_location_id
+          ? locationMap.get(log.to_location_id)?.name ?? null
+          : null,
       };
     });
   }

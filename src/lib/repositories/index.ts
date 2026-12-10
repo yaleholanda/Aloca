@@ -1,18 +1,18 @@
 import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { LocalFileRepository } from "./local-repository";
 import { SupabaseRepository } from "./supabase-repository";
 import type { AlocaRepository } from "./types";
 
-let cachedRepository: AlocaRepository | null = null;
+let localSingleton: LocalFileRepository | null = null;
 
-export function getRepository(): AlocaRepository {
-  if (cachedRepository) return cachedRepository;
-
+export async function getRequestRepository(): Promise<AlocaRepository> {
   if (isSupabaseConfigured()) {
-    cachedRepository = new SupabaseRepository();
-  } else {
-    cachedRepository = new LocalFileRepository();
+    const supabase = await createSupabaseServerClient();
+    return new SupabaseRepository(supabase);
   }
-
-  return cachedRepository;
+  if (!localSingleton) {
+    localSingleton = new LocalFileRepository();
+  }
+  return localSingleton;
 }

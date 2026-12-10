@@ -6,12 +6,14 @@ import {
   ArrowLeftRight,
   ArrowRight,
   Boxes,
+  BookmarkCheck,
   CalendarRange,
   CheckCircle2,
+  Handshake,
   MapPin,
   Plus,
-  Wrench,
 } from "lucide-react";
+import { useSession } from "@/components/auth/SessionProvider";
 import { EquipmentFormModal } from "@/components/equipments/EquipmentFormModal";
 import { EventFormModal } from "@/components/events/EventFormModal";
 import { Badge } from "@/components/ui/Badge";
@@ -39,20 +41,29 @@ function eventBadgeVariant(status: EventStatus) {
 
 function actionBadgeVariant(action: MovementAction) {
   switch (action) {
+    case "reserve":
+      return "amber" as const;
     case "allocate":
       return "indigo" as const;
     case "move_location":
       return "sky" as const;
     case "transfer_event":
+    case "transfer_company":
       return "violet" as const;
     case "return":
+    case "loan_return":
       return "emerald" as const;
-    case "status_change":
+    case "loan_out":
       return "amber" as const;
+    case "retire":
+      return "rose" as const;
+    case "status_change":
+      return "slate" as const;
   }
 }
 
 export default function DashboardPage() {
+  const { session, permissions } = useSession();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +76,9 @@ export default function DashboardPage() {
       const res = await apiFetch<DashboardData>("/api/dashboard");
       setData(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao carregar dashboard.");
+      setError(
+        err instanceof Error ? err.message : "Erro ao carregar dashboard."
+      );
     } finally {
       setLoading(false);
     }
@@ -77,35 +90,42 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Visão Geral
+            Visão Geral — {session?.activeCompany?.name ?? "Aloca"}
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Acompanhe o estoque, eventos ativos e movimentações de equipamentos
-            em tempo real.
+            {session?.activeRole === "operator"
+              ? "Acompanhe equipamentos reservados, alocados em eventos e realize conferências pós-evento."
+              : "Acompanhe inventário, reservas, eventos ativos, empréstimos e movimentações da empresa."}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            onClick={() => setEqModalOpen(true)}
-            className="btn-secondary"
-          >
-            <Plus className="h-4 w-4" />
-            Novo Equipamento
-          </button>
-          <button
-            type="button"
-            onClick={() => setEvModalOpen(true)}
-            className="btn-primary"
-          >
-            <Plus className="h-4 w-4" />
-            Novo Evento
-          </button>
-        </div>
+
+        {(permissions.canManageEquipments || permissions.canManageEvents) && (
+          <div className="flex flex-wrap gap-2.5">
+            {permissions.canManageEquipments && (
+              <button
+                type="button"
+                onClick={() => setEqModalOpen(true)}
+                className="btn-secondary"
+              >
+                <Plus className="h-4 w-4" />
+                Novo Equipamento
+              </button>
+            )}
+            {permissions.canManageEvents && (
+              <button
+                type="button"
+                onClick={() => setEvModalOpen(true)}
+                className="btn-primary"
+              >
+                <Plus className="h-4 w-4" />
+                Novo Evento
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {error && (
@@ -115,83 +135,97 @@ export default function DashboardPage() {
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">
-              Unidades no Inventário
+              Inventário
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
               <Boxes className="h-4 w-4" />
             </span>
           </div>
-          <p className="mt-3 text-2xl font-bold text-slate-900">
+          <p className="mt-2.5 text-2xl font-bold text-slate-900">
             {loading ? "—" : data?.kpis.total_units ?? 0}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-0.5 text-[11px] text-slate-500">
             {loading
-              ? "Carregando..."
-              : `${data?.kpis.total_equipment_records ?? 0} cadastros ativos`}
+              ? "..."
+              : `${data?.kpis.total_equipment_records ?? 0} itens`}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">
-              Em Eventos Agora
+              Reservados
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+              <BookmarkCheck className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-2.5 text-2xl font-bold text-amber-700">
+            {loading ? "—" : data?.kpis.reserved_units ?? 0}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Aguardando saída
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">
+              Em Eventos
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
               <MapPin className="h-4 w-4" />
             </span>
           </div>
-          <p className="mt-3 text-2xl font-bold text-slate-900">
+          <p className="mt-2.5 text-2xl font-bold text-slate-900">
             {loading ? "—" : data?.kpis.allocated_units ?? 0}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-0.5 text-[11px] text-slate-500">
             {loading
-              ? "Carregando..."
-              : `${data?.kpis.active_events ?? 0} evento(s) em andamento`}
+              ? "..."
+              : `${data?.kpis.active_events ?? 0} evento(s) ativos`}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">
-              Disponíveis na Base
+              Emprestados
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
+              <Handshake className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-2.5 text-2xl font-bold text-violet-700">
+            {loading ? "—" : data?.kpis.loaned_out_units ?? 0}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Em outras empresas
+          </p>
+        </div>
+
+        <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs lg:col-span-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">
+              Disponíveis
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
               <CheckCircle2 className="h-4 w-4" />
             </span>
           </div>
-          <p className="mt-3 text-2xl font-bold text-emerald-700">
+          <p className="mt-2.5 text-2xl font-bold text-emerald-700">
             {loading ? "—" : data?.kpis.available_units ?? 0}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Prontos para alocação</p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">
-              Em Manutenção
-            </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-              <Wrench className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-3 text-2xl font-bold text-amber-700">
-            {loading ? "—" : data?.kpis.maintenance_records ?? 0}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {loading
-              ? "Carregando..."
-              : `${data?.kpis.total_movements ?? 0} movimentações registradas`}
-          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Livres na base</p>
         </div>
       </div>
 
       {/* Main Grid */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Active & Upcoming Events */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -213,8 +247,7 @@ export default function DashboardPage() {
               <p className="text-sm text-slate-500">Carregando eventos...</p>
             ) : !data?.active_and_upcoming_events.length ? (
               <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
-                Nenhum evento ativo ou planejado. Clique em &ldquo;Novo Evento&rdquo;
-                para começar.
+                Nenhum evento ativo ou planejado nesta empresa.
               </p>
             ) : (
               data.active_and_upcoming_events.map((ev) => (
@@ -237,15 +270,15 @@ export default function DashboardPage() {
                       {EVENT_STATUS_LABELS[ev.status]}
                     </Badge>
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
                     <span>
                       {formatDate(ev.start_date)} → {formatDate(ev.end_date)}
                     </span>
-                    <span className="font-medium text-slate-800">
-                      {ev.locations_count} locais
+                    <span className="font-medium text-amber-700">
+                      {ev.reserved_units_count} res.
                     </span>
                     <span className="font-medium text-indigo-700">
-                      {ev.allocated_units_count} un. alocadas
+                      {ev.allocated_units_count} aloc.
                     </span>
                   </div>
                 </Link>
@@ -254,7 +287,6 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        {/* Recent Movements Feed */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-7">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -282,7 +314,7 @@ export default function DashboardPage() {
               data.recent_movements.map((m) => (
                 <div key={m.id} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Badge variant={actionBadgeVariant(m.action)}>
                         {MOVEMENT_ACTION_LABELS[m.action]}
                       </Badge>
@@ -303,15 +335,19 @@ export default function DashboardPage() {
 
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
                     <span>
-                      {m.from_event_name
-                        ? `${m.from_event_name} (${m.from_location_name ?? "—"})`
-                        : "Depósito Base"}
+                      {m.from_company_name
+                        ? m.from_company_name
+                        : m.from_event_name
+                          ? `${m.from_event_name} (${m.from_location_name ?? "—"})`
+                          : "Estoque Base"}
                     </span>
                     <ArrowRight className="h-3 w-3 text-slate-400" />
                     <span className="font-medium text-slate-900">
-                      {m.to_event_name
-                        ? `${m.to_event_name} (${m.to_location_name ?? "—"})`
-                        : "Depósito Base"}
+                      {m.to_company_name
+                        ? m.to_company_name
+                        : m.to_event_name
+                          ? `${m.to_event_name} (${m.to_location_name ?? "—"})`
+                          : "Estoque Base"}
                     </span>
                     <span className="text-slate-400">•</span>
                     <span className="text-slate-500">Por {m.performed_by}</span>
@@ -326,16 +362,20 @@ export default function DashboardPage() {
         </section>
       </div>
 
-      <EquipmentFormModal
-        open={eqModalOpen}
-        onClose={() => setEqModalOpen(false)}
-        onSaved={load}
-      />
-      <EventFormModal
-        open={evModalOpen}
-        onClose={() => setEvModalOpen(false)}
-        onSaved={() => load()}
-      />
+      {permissions.canManageEquipments && (
+        <EquipmentFormModal
+          open={eqModalOpen}
+          onClose={() => setEqModalOpen(false)}
+          onSaved={load}
+        />
+      )}
+      {permissions.canManageEvents && (
+        <EventFormModal
+          open={evModalOpen}
+          onClose={() => setEvModalOpen(false)}
+          onSaved={() => load()}
+        />
+      )}
     </div>
   );
 }

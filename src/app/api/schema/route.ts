@@ -7,15 +7,15 @@ import { isSupabaseConfigured } from "@/lib/supabase/client";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const migrationPath = path.join(
-    process.cwd(),
-    "supabase",
-    "migrations",
-    "001_initial_schema.sql"
-  );
-  const sql = fs.existsSync(migrationPath)
-    ? fs.readFileSync(migrationPath, "utf-8")
-    : "";
+  const dir = path.join(process.cwd(), "supabase", "migrations");
+  const files = ["001_initial_schema.sql", "002_multi_tenant_rbac_loans.sql"];
+  const sql = files
+    .map((f) => {
+      const full = path.join(dir, f);
+      return fs.existsSync(full) ? fs.readFileSync(full, "utf-8") : "";
+    })
+    .filter(Boolean)
+    .join("\n\n");
 
   return NextResponse.json({
     storage_mode: isSupabaseConfigured() ? "supabase" : "local",

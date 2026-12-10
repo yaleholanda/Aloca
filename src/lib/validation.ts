@@ -1,5 +1,32 @@
 import { z } from "zod";
 
+export const createCompanySchema = z.object({
+  name: z.string().trim().min(2, "Nome da empresa é obrigatório").max(160),
+  document: z.string().trim().max(40).optional().nullable(),
+});
+
+export const updateCompanySchema = createCompanySchema.partial();
+
+export const createMemberSchema = z.object({
+  email: z.string().trim().email("Informe um e-mail válido").max(180),
+  full_name: z.string().trim().min(2, "Nome completo é obrigatório").max(140),
+  role: z.enum(["admin", "supervisor", "operator"]),
+});
+
+export const updateMemberSchema = z.object({
+  full_name: z.string().trim().min(2).max(140).optional(),
+  role: z.enum(["admin", "supervisor", "operator"]).optional(),
+  status: z.enum(["active", "invited", "inactive"]).optional(),
+});
+
+export const createStockLocationSchema = z.object({
+  name: z.string().trim().min(2, "Nome do local de estoque é obrigatório").max(120),
+  address: z.string().trim().max(240).optional().nullable(),
+  description: z.string().trim().max(400).optional().nullable(),
+});
+
+export const updateStockLocationSchema = createStockLocationSchema.partial();
+
 export const createEquipmentSchema = z
   .object({
     code: z.string().trim().min(1, "Código/Patrimônio é obrigatório").max(60),
@@ -11,7 +38,8 @@ export const createEquipmentSchema = z
     status: z.enum(["available", "maintenance", "retired"]).default("available"),
     brand: z.string().trim().max(80).optional().nullable(),
     model: z.string().trim().max(80).optional().nullable(),
-    base_location: z.string().trim().min(1).max(120).default("Depósito Central"),
+    stock_location_id: z.string().optional().nullable(),
+    base_location: z.string().trim().max(120).optional(),
     notes: z.string().trim().max(1000).optional().nullable(),
   })
   .refine(
@@ -32,7 +60,8 @@ export const updateEquipmentSchema = z.object({
   status: z.enum(["available", "maintenance", "retired"]).optional(),
   brand: z.string().trim().max(80).optional().nullable(),
   model: z.string().trim().max(80).optional().nullable(),
-  base_location: z.string().trim().min(1).max(120).optional(),
+  stock_location_id: z.string().optional().nullable(),
+  base_location: z.string().trim().max(120).optional(),
   notes: z.string().trim().max(1000).optional().nullable(),
   performed_by: z.string().trim().max(100).optional(),
 });
@@ -87,14 +116,21 @@ export const allocateEquipmentSchema = z.object({
   event_id: z.string().min(1, "Evento é obrigatório"),
   location_id: z.string().min(1, "Local inicial no evento é obrigatório"),
   quantity: z.coerce.number().int().min(1, "Quantidade mínima é 1").default(1),
-  performed_by: z.string().trim().min(1, "Informe o responsável").max(100).default("Operador"),
+  mode: z.enum(["reserve", "allocate"]).default("allocate"),
+  performed_by: z.string().trim().max(100).optional(),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
+export const confirmReservationSchema = z.object({
+  to_location_id: z.string().optional(),
+  performed_by: z.string().trim().max(100).optional(),
   notes: z.string().trim().max(500).optional().nullable(),
 });
 
 export const moveLocationSchema = z.object({
   to_location_id: z.string().min(1, "Local de destino é obrigatório"),
   quantity: z.coerce.number().int().min(1, "Quantidade mínima é 1").optional(),
-  performed_by: z.string().trim().min(1, "Informe o responsável").max(100).default("Operador"),
+  performed_by: z.string().trim().max(100).optional(),
   notes: z.string().trim().max(500).optional().nullable(),
 });
 
@@ -102,12 +138,34 @@ export const transferEventSchema = z.object({
   to_event_id: z.string().min(1, "Evento de destino é obrigatório"),
   to_location_id: z.string().min(1, "Local de destino é obrigatório"),
   quantity: z.coerce.number().int().min(1, "Quantidade mínima é 1").optional(),
-  performed_by: z.string().trim().min(1, "Informe o responsável").max(100).default("Operador"),
+  performed_by: z.string().trim().max(100).optional(),
   notes: z.string().trim().max(500).optional().nullable(),
 });
 
 export const returnAllocationSchema = z.object({
   quantity: z.coerce.number().int().min(1, "Quantidade mínima é 1").optional(),
-  performed_by: z.string().trim().min(1, "Informe o responsável").max(100).default("Operador"),
+  return_condition: z.enum(["ok", "damaged", "missing_parts"]).default("ok"),
+  performed_by: z.string().trim().max(100).optional(),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
+export const transferCompanySchema = z.object({
+  to_company_id: z.string().min(1, "Empresa de destino é obrigatória"),
+  quantity: z.coerce.number().int().min(1).optional(),
+  performed_by: z.string().trim().max(100).optional(),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
+export const createLoanSchema = z.object({
+  equipment_id: z.string().min(1, "Equipamento é obrigatório"),
+  borrower_company_id: z.string().min(1, "Empresa destinatária é obrigatória"),
+  quantity: z.coerce.number().int().min(1).default(1),
+  expected_return_date: z.string().optional().nullable(),
+  performed_by: z.string().trim().max(100).optional(),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
+export const returnLoanSchema = z.object({
+  performed_by: z.string().trim().max(100).optional(),
   notes: z.string().trim().max(500).optional().nullable(),
 });

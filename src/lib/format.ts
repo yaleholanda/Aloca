@@ -1,11 +1,13 @@
 import type {
+  AllocationStatus,
   EquipmentStatus,
   EventStatus,
   MovementAction,
+  ReturnCondition,
   TrackingType,
 } from "@/types/domain";
 
-export const APP_VERSION = "0.1.0";
+export const APP_VERSION = "0.2.0";
 
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -57,12 +59,29 @@ export const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   cancelled: "Cancelado",
 };
 
+export const ALLOCATION_STATUS_LABELS: Record<AllocationStatus, string> = {
+  reserved: "Reservado",
+  allocated: "Alocado",
+  returned: "Recolhido",
+};
+
+export const RETURN_CONDITION_LABELS: Record<ReturnCondition, string> = {
+  ok: "OK — Sem avarias",
+  damaged: "Avariado / Manutenção",
+  missing_parts: "Faltando acessórios",
+};
+
 export const MOVEMENT_ACTION_LABELS: Record<MovementAction, string> = {
+  reserve: "Reserva em Evento",
   allocate: "Alocação em Evento",
   move_location: "Troca de Local",
   transfer_event: "Transferência entre Eventos",
-  return: "Devolução ao Depósito",
+  return: "Conferência / Recolhimento",
   status_change: "Alteração de Status",
+  retire: "Baixa Patrimonial",
+  transfer_company: "Transferência entre Empresas",
+  loan_out: "Empréstimo para Empresa",
+  loan_return: "Devolução de Empréstimo",
 };
 
 export function escapeCsvCell(value: string | number | null | undefined): string {

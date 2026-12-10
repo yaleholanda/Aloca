@@ -12,7 +12,8 @@ export async function GET(request: NextRequest) {
     const limitParam = searchParams.get("limit");
     const limit = limitParam ? Number(limitParam) : undefined;
 
-    const movements = await getAlocaService().listMovementLogs({
+    const service = await getAlocaService();
+    const movements = await service.listMovementLogs({
       equipmentId,
       eventId,
       limit: Number.isFinite(limit) ? limit : undefined,

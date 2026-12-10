@@ -11,7 +11,8 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    const event = await getAlocaService().getEventDetail(id);
+    const service = await getAlocaService();
+    const event = await service.getEventDetail(id);
     return NextResponse.json({ event });
   } catch (error) {
     return handleApiError(error);
@@ -26,7 +27,8 @@ export async function PATCH(
     const { id } = await context.params;
     const body = await request.json();
     const parsed = updateEventSchema.parse(body);
-    const event = await getAlocaService().updateEvent(id, parsed);
+    const service = await getAlocaService();
+    const event = await service.updateEvent(id, parsed);
     return NextResponse.json({ event });
   } catch (error) {
     return handleApiError(error);
@@ -39,7 +41,8 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
-    await getAlocaService().deleteEvent(id);
+    const service = await getAlocaService();
+    await service.deleteEvent(id);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

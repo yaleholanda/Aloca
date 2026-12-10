@@ -13,11 +13,8 @@ export async function PATCH(
     const { id, locationId } = await context.params;
     const body = await request.json();
     const parsed = updateLocationSchema.parse(body);
-    const location = await getAlocaService().updateEventLocation(
-      id,
-      locationId,
-      parsed
-    );
+    const service = await getAlocaService();
+    const location = await service.updateEventLocation(id, locationId, parsed);
     return NextResponse.json({ location });
   } catch (error) {
     return handleApiError(error);
@@ -30,7 +27,8 @@ export async function DELETE(
 ) {
   try {
     const { id, locationId } = await context.params;
-    await getAlocaService().deleteEventLocation(id, locationId);
+    const service = await getAlocaService();
+    await service.deleteEventLocation(id, locationId);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

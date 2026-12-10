@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
+import { useSession } from "@/components/auth/SessionProvider";
 import { Modal } from "@/components/ui/Modal";
 import { apiFetch } from "@/lib/http";
 import type {
@@ -10,10 +11,11 @@ import type {
   EventDetail,
   EventLocation,
   EventSummary,
+  ReturnCondition,
 } from "@/types/domain";
 
 // ---------------------------------------------------------------------------
-// 1. Alocar Equipamento no Evento
+// 1. Reservar ou Alocar Equipamento no Evento (Admin / Supervisor)
 // ---------------------------------------------------------------------------
 export function AllocateEquipmentModal({
   open,
@@ -21,6 +23,7 @@ export function AllocateEquipmentModal({
   eventId,
   locations,
   defaultLocationId,
+  defaultMode = "allocate",
   onCompleted,
 }: {
   open: boolean;
@@ -28,13 +31,16 @@ export function AllocateEquipmentModal({
   eventId: string;
   locations: EventLocation[];
   defaultLocationId?: string;
+  defaultMode?: "reserve" | "allocate";
   onCompleted: () => void;
 }) {
+  const { session } = useSession();
   const [equipments, setEquipments] = useState<EquipmentWithAvailability[]>([]);
   const [equipmentId, setEquipmentId] = useState("");
   const [locationId, setLocationId] = useState("");
+  const [mode, setMode] = useState<"reserve" | "allocate">(defaultMode);
   const [quantity, setQuantity] = useState(1);
-  const [performedBy, setPerformedBy] = useState("Operador");
+  const [performedBy, setPerformedBy] = useState("");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -45,6 +51,8 @@ export function AllocateEquipmentModal({
     setError(null);
     setNotes("");
     setQuantity(1);
+    setMode(defaultMode);
+    setPerformedBy(session?.user.fullName || "Operador");
     setLocationId(defaultLocationId || locations[0]?.id || "");
     setLoading(true);
     apiFetch<{ equipments: EquipmentWithAvailability[] }>("/api/equipments")
@@ -56,10 +64,12 @@ export function AllocateEquipmentModal({
         setEquipmentId(available[0]?.id ?? "");
       })
       .catch((err) =>
-        setError(err instanceof Error ? err.message : "Erro ao listar equipamentos.")
+        setError(
+          err instanceof Error ? err.message : "Erro ao listar equipamentos."
+        )
       )
       .finally(() => setLoading(false));
-  }, [open, defaultLocationId, locations]);
+  }, [open, defaultLocationId, defaultMode, locations, session?.user.fullName]);
 
   const selectedEquipment = equipments.find((e) => e.id === equipmentId);
 
@@ -75,16 +85,19 @@ export function AllocateEquipmentModal({
           equipment_id: equipmentId,
           event_id: eventId,
           location_id: locationId,
+          mode,
           quantity:
             selectedEquipment?.tracking_type === "bulk" ? Number(quantity) : 1,
-          performed_by: performedBy.trim() || "Operador",
+          performed_by: performedBy.trim() || session?.user.fullName || "Operador",
           notes: notes.trim() || null,
         }),
       });
       onCompleted();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao alocar equipamento.");
+      setError(
+        err instanceof Error ? err.message : "Erro ao reservar/alocar equipamento."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -94,8 +107,12 @@ export function AllocateEquipmentModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Alocar Equipamento ao Evento"
-      description="Selecione um equipamento disponível no depósito e o local inicial neste evento."
+      title={
+        mode === "reserve"
+          ? "Reservar Equipamento para o Evento"
+          : "Alocar Equipamento em Campo"
+      }
+      description="Reserve previamente para o evento ou aloque diretamente em um setor operacional."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
@@ -104,13 +121,36 @@ export function AllocateEquipmentModal({
           </div>
         )}
 
+        <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+          <button
+            type="button"
+            onClick={() => setMode("reserve")}
+            className={`rounded-lg py-2 text-xs font-semibold transition ${
+              mode === "reserve"
+                ? "bg-white text-amber-800 shadow-2xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Reservar (Pré-alocação)
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("allocate")}
+            className={`rounded-lg py-2 text-xs font-semibold transition ${
+              mode === "allocate"
+                ? "bg-white text-indigo-700 shadow-2xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Alocar Agora (Em Campo)
+          </button>
+        </div>
+
         {loading ? (
           <p className="text-sm text-slate-500">Buscando estoque disponível...</p>
         ) : equipments.length === 0 ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
-            Nenhum equipamento disponível no depósito no momento. Você pode
-            cadastrar novos itens em Equipamentos ou transferir itens de outro
-            evento.
+            Nenhum equipamento disponível no estoque da empresa no momento.
           </div>
         ) : (
           <>
@@ -129,9 +169,11 @@ export function AllocateEquipmentModal({
               >
                 {equipments.map((eq) => (
                   <option key={eq.id} value={eq.id}>
-                    [{eq.code}] {eq.name} —{" "}
+                    [{eq.code}] {eq.name}
+                    {eq.is_borrowed ? ` (Emprestado de ${eq.owner_company_name})` : ""}
+                    {" — "}
                     {eq.tracking_type === "bulk"
-                      ? `${eq.available_quantity} de ${eq.total_quantity} disp.`
+                      ? `${eq.available_quantity} disp.`
                       : "Único (Disponível)"}
                   </option>
                 ))}
@@ -141,7 +183,7 @@ export function AllocateEquipmentModal({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Local Inicial no Evento *
+                  Local / Setor no Evento *
                 </label>
                 <select
                   value={locationId}
@@ -189,12 +231,11 @@ export function AllocateEquipmentModal({
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
-                Responsável pela Alocação *
+                Responsável *
               </label>
               <input
                 type="text"
                 required
-                placeholder="Nome do técnico ou operador"
                 value={performedBy}
                 onChange={(e) => setPerformedBy(e.target.value)}
                 className="input-field"
@@ -207,7 +248,7 @@ export function AllocateEquipmentModal({
               </label>
               <input
                 type="text"
-                placeholder="Ex: Check-in realizado na doca norte"
+                placeholder="Ex: Separar case completo e cabos de força"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 className="input-field"
@@ -228,9 +269,15 @@ export function AllocateEquipmentModal({
           <button
             type="submit"
             className="btn-primary"
-            disabled={submitting || equipments.length === 0 || locations.length === 0}
+            disabled={
+              submitting || equipments.length === 0 || locations.length === 0
+            }
           >
-            {submitting ? "Alocando..." : "Confirmar Alocação"}
+            {submitting
+              ? "Processando..."
+              : mode === "reserve"
+                ? "Confirmar Reserva"
+                : "Confirmar Alocação"}
           </button>
         </div>
       </form>
@@ -252,12 +299,13 @@ export function MoveLocationModal({
   onClose: () => void;
   onCompleted: () => void;
 }) {
+  const { session } = useSession();
   const otherLocations = locations.filter(
     (l) => l.id !== allocation?.current_location_id
   );
   const [toLocationId, setToLocationId] = useState("");
   const [quantity, setQuantity] = useState(1);
-  const [performedBy, setPerformedBy] = useState("Operador");
+  const [performedBy, setPerformedBy] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -266,10 +314,11 @@ export function MoveLocationModal({
     if (!allocation) return;
     setError(null);
     setNotes("");
+    setPerformedBy(session?.user.fullName || "Operador");
     setQuantity(allocation.quantity);
     const dest = locations.find((l) => l.id !== allocation.current_location_id);
     setToLocationId(dest?.id ?? "");
-  }, [allocation, locations]);
+  }, [allocation, locations, session?.user.fullName]);
 
   if (!allocation) return null;
 
@@ -287,7 +336,7 @@ export function MoveLocationModal({
             allocation.equipment.tracking_type === "bulk"
               ? Number(quantity)
               : 1,
-          performed_by: performedBy.trim() || "Operador",
+          performed_by: performedBy.trim() || session?.user.fullName || "Operador",
           notes: notes.trim() || null,
         }),
       });
@@ -443,7 +492,7 @@ export function MoveLocationModal({
 }
 
 // ---------------------------------------------------------------------------
-// 3. Transferir Equipamento para OUTRO Evento
+// 3. Transferir Equipamento para OUTRO Evento da mesma empresa
 // ---------------------------------------------------------------------------
 export function TransferEventModal({
   allocation,
@@ -454,12 +503,13 @@ export function TransferEventModal({
   onClose: () => void;
   onCompleted: () => void;
 }) {
+  const { session } = useSession();
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [destLocations, setDestLocations] = useState<EventLocation[]>([]);
   const [toEventId, setToEventId] = useState("");
   const [toLocationId, setToLocationId] = useState("");
   const [quantity, setQuantity] = useState(1);
-  const [performedBy, setPerformedBy] = useState("Operador");
+  const [performedBy, setPerformedBy] = useState("");
   const [notes, setNotes] = useState("");
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -469,6 +519,7 @@ export function TransferEventModal({
     if (!allocation) return;
     setError(null);
     setNotes("");
+    setPerformedBy(session?.user.fullName || "Operador");
     setQuantity(allocation.quantity);
     setLoadingEvents(true);
 
@@ -483,10 +534,12 @@ export function TransferEventModal({
         setToEventId(candidates[0]?.id ?? "");
       })
       .catch((err) =>
-        setError(err instanceof Error ? err.message : "Erro ao carregar eventos.")
+        setError(
+          err instanceof Error ? err.message : "Erro ao carregar eventos."
+        )
       )
       .finally(() => setLoadingEvents(false));
-  }, [allocation]);
+  }, [allocation, session?.user.fullName]);
 
   useEffect(() => {
     if (!toEventId) {
@@ -522,7 +575,7 @@ export function TransferEventModal({
             allocation.equipment.tracking_type === "bulk"
               ? Number(quantity)
               : 1,
-          performed_by: performedBy.trim() || "Operador",
+          performed_by: performedBy.trim() || session?.user.fullName || "Operador",
           notes: notes.trim() || null,
         }),
       });
@@ -540,7 +593,7 @@ export function TransferEventModal({
       open={Boolean(allocation)}
       onClose={onClose}
       title="Transferir para Outro Evento"
-      description="Realoca diretamente de um evento para outro sem perder a rastreabilidade."
+      description="Realoca diretamente de um evento para outro mantendo a rastreabilidade."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
@@ -689,7 +742,7 @@ export function TransferEventModal({
 }
 
 // ---------------------------------------------------------------------------
-// 4. Devolver Equipamento ao Depósito Base
+// 4. Conferência e Recolhimento Pós-Evento (Admin, Supervisor e Operador)
 // ---------------------------------------------------------------------------
 export function ReturnAllocationModal({
   allocation,
@@ -700,8 +753,10 @@ export function ReturnAllocationModal({
   onClose: () => void;
   onCompleted: () => void;
 }) {
+  const { session } = useSession();
   const [quantity, setQuantity] = useState(1);
-  const [performedBy, setPerformedBy] = useState("Operador");
+  const [condition, setCondition] = useState<ReturnCondition>("ok");
+  const [performedBy, setPerformedBy] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -710,8 +765,10 @@ export function ReturnAllocationModal({
     if (!allocation) return;
     setError(null);
     setNotes("");
+    setCondition("ok");
+    setPerformedBy(session?.user.fullName || "Operador");
     setQuantity(allocation.quantity);
-  }, [allocation]);
+  }, [allocation, session?.user.fullName]);
 
   if (!allocation) return null;
 
@@ -728,14 +785,17 @@ export function ReturnAllocationModal({
             allocation.equipment.tracking_type === "bulk"
               ? Number(quantity)
               : 1,
-          performed_by: performedBy.trim() || "Operador",
+          return_condition: condition,
+          performed_by: performedBy.trim() || session?.user.fullName || "Operador",
           notes: notes.trim() || null,
         }),
       });
       onCompleted();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao devolver item.");
+      setError(
+        err instanceof Error ? err.message : "Erro ao registrar conferência."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -745,8 +805,8 @@ export function ReturnAllocationModal({
     <Modal
       open={Boolean(allocation)}
       onClose={onClose}
-      title="Devolver ao Depósito Base"
-      description="Libera o equipamento para novos eventos e registra o check-out no histórico."
+      title="Conferir e Recolher Pós-Evento"
+      description="Registre o estado do equipamento recolhido e libere-o de volta para o estoque base."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
@@ -763,16 +823,32 @@ export function ReturnAllocationModal({
             {allocation.equipment.name}
           </p>
           <p className="mt-1 text-slate-500">
-            Retirando de: <strong>{allocation.location.name}</strong> → Retorno
+            Recolhendo de: <strong>{allocation.location.name}</strong> → Retorno
             para: <strong>{allocation.equipment.base_location}</strong>
           </p>
         </div>
 
-        {allocation.equipment.tracking_type === "bulk" &&
-          allocation.quantity > 1 && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              Estado na Conferência *
+            </label>
+            <select
+              value={condition}
+              onChange={(e) => setCondition(e.target.value as ReturnCondition)}
+              className="input-field"
+            >
+              <option value="ok">OK — Sem avarias</option>
+              <option value="damaged">Avariado / Precisa manutenção</option>
+              <option value="missing_parts">Faltando cabos / acessórios</option>
+            </select>
+          </div>
+
+          {allocation.equipment.tracking_type === "bulk" &&
+          allocation.quantity > 1 ? (
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
-                Quantidade a devolver (de {allocation.quantity}) *
+                Quantidade recolhida (de {allocation.quantity}) *
               </label>
               <input
                 type="number"
@@ -784,7 +860,20 @@ export function ReturnAllocationModal({
                 required
               />
             </div>
+          ) : (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Quantidade
+              </label>
+              <input
+                type="text"
+                disabled
+                value={`${allocation.quantity} unidade(s)`}
+                className="input-field"
+              />
+            </div>
           )}
+        </div>
 
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-700">
@@ -801,11 +890,11 @@ export function ReturnAllocationModal({
 
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-700">
-            Condição / Observações de Retorno
+            Observações da Conferência
           </label>
           <input
             type="text"
-            placeholder="Ex: Conferido e sem avarias"
+            placeholder="Ex: Conferido com case, fonte e 2 microfones completos"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             className="input-field"
@@ -822,7 +911,7 @@ export function ReturnAllocationModal({
             Cancelar
           </button>
           <button type="submit" className="btn-primary" disabled={submitting}>
-            {submitting ? "Registrando..." : "Confirmar Devolução"}
+            {submitting ? "Registrando..." : "Confirmar Conferência e Recolhimento"}
           </button>
         </div>
       </form>

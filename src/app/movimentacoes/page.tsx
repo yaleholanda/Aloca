@@ -1,12 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ArrowLeftRight,
-  ArrowRight,
-  Download,
-  Search,
-} from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Download, Search } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import {
@@ -19,16 +14,24 @@ import type { EnrichedMovementLog, MovementAction } from "@/types/domain";
 
 function actionVariant(action: MovementAction) {
   switch (action) {
+    case "reserve":
+      return "amber" as const;
     case "allocate":
       return "indigo" as const;
     case "move_location":
       return "sky" as const;
     case "transfer_event":
+    case "transfer_company":
       return "violet" as const;
     case "return":
+    case "loan_return":
       return "emerald" as const;
-    case "status_change":
+    case "loan_out":
       return "amber" as const;
+    case "retire":
+      return "rose" as const;
+    case "status_change":
+      return "slate" as const;
   }
 }
 
@@ -70,6 +73,8 @@ export default function MovementsPage() {
         m.equipment_code.toLowerCase().includes(q) ||
         m.equipment_name.toLowerCase().includes(q) ||
         m.performed_by.toLowerCase().includes(q) ||
+        (m.from_company_name ?? "").toLowerCase().includes(q) ||
+        (m.to_company_name ?? "").toLowerCase().includes(q) ||
         (m.from_event_name ?? "").toLowerCase().includes(q) ||
         (m.from_location_name ?? "").toLowerCase().includes(q) ||
         (m.to_event_name ?? "").toLowerCase().includes(q) ||
@@ -86,30 +91,36 @@ export default function MovementsPage() {
       "Código",
       "Equipamento",
       "Quantidade",
-      "Origem Evento",
-      "Origem Local",
-      "Destino Evento",
-      "Destino Local",
+      "Origem",
+      "Destino",
       "Responsável",
       "Observações",
     ];
-    const rows = filtered.map((m) =>
-      [
+    const rows = filtered.map((m) => {
+      const origin = m.from_company_name
+        ? m.from_company_name
+        : m.from_event_name
+          ? `${m.from_event_name} (${m.from_location_name ?? "—"})`
+          : "Estoque Base";
+      const dest = m.to_company_name
+        ? m.to_company_name
+        : m.to_event_name
+          ? `${m.to_event_name} (${m.to_location_name ?? "—"})`
+          : "Estoque Base";
+      return [
         formatDateTime(m.created_at),
         MOVEMENT_ACTION_LABELS[m.action],
         m.equipment_code,
         m.equipment_name,
         m.quantity,
-        m.from_event_name ?? "Depósito Base",
-        m.from_location_name ?? "—",
-        m.to_event_name ?? "Depósito Base",
-        m.to_location_name ?? "—",
+        origin,
+        dest,
         m.performed_by,
         m.notes ?? "",
       ]
         .map(escapeCsvCell)
-        .join(";")
-    );
+        .join(";");
+    });
 
     const csv = "\uFEFF" + [headers.join(";"), ...rows].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -129,8 +140,8 @@ export default function MovementsPage() {
             Histórico de Movimentações
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Auditoria completa de entradas, trocas de local dentro dos eventos,
-            transferências entre eventos e devoluções.
+            Auditoria completa de reservas, alocações, trocas de local,
+            empréstimos, transferências entre empresas, baixas e conferências.
           </p>
         </div>
         <button
@@ -155,7 +166,7 @@ export default function MovementsPage() {
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
             type="text"
-            placeholder="Buscar por código, equipamento, evento, local ou responsável..."
+            placeholder="Buscar por código, equipamento, evento, empresa ou responsável..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="input-field pl-9"
@@ -169,11 +180,13 @@ export default function MovementsPage() {
           className="input-field"
         >
           <option value="all">Todas as ações</option>
-          <option value="allocate">Alocação em Evento</option>
-          <option value="move_location">Troca de Local</option>
-          <option value="transfer_event">Transferência entre Eventos</option>
-          <option value="return">Devolução ao Depósito</option>
-          <option value="status_change">Alteração de Status</option>
+          {(Object.keys(MOVEMENT_ACTION_LABELS) as MovementAction[]).map(
+            (key) => (
+              <option key={key} value={key}>
+                {MOVEMENT_ACTION_LABELS[key]}
+              </option>
+            )
+          )}
         </select>
       </div>
 
@@ -185,7 +198,7 @@ export default function MovementsPage() {
         <EmptyState
           icon={<ArrowLeftRight className="h-6 w-6" />}
           title="Nenhuma movimentação encontrada"
-          description="As alocações e deslocamentos de equipamentos aparecerão aqui automaticamente."
+          description="As operações realizadas nesta empresa aparecerão registradas aqui."
         />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
@@ -227,15 +240,19 @@ export default function MovementsPage() {
                     <td className="px-4 py-3.5 text-xs text-slate-600">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span>
-                          {m.from_event_name
-                            ? `${m.from_event_name} (${m.from_location_name ?? "—"})`
-                            : "Depósito Base"}
+                          {m.from_company_name
+                            ? m.from_company_name
+                            : m.from_event_name
+                              ? `${m.from_event_name} (${m.from_location_name ?? "—"})`
+                              : "Estoque Base"}
                         </span>
                         <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
                         <span className="font-semibold text-slate-900">
-                          {m.to_event_name
-                            ? `${m.to_event_name} (${m.to_location_name ?? "—"})`
-                            : "Depósito Base"}
+                          {m.to_company_name
+                            ? m.to_company_name
+                            : m.to_event_name
+                              ? `${m.to_event_name} (${m.to_location_name ?? "—"})`
+                              : "Estoque Base"}
                         </span>
                       </div>
                       {m.notes && (

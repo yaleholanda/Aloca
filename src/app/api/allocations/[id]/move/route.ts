@@ -13,7 +13,8 @@ export async function POST(
     const { id } = await context.params;
     const body = await request.json();
     const parsed = moveLocationSchema.parse(body);
-    const allocation = await getAlocaService().moveAllocationLocation(id, parsed);
+    const service = await getAlocaService();
+    const allocation = await service.moveAllocationLocation(id, parsed);
     return NextResponse.json({ allocation });
   } catch (error) {
     return handleApiError(error);

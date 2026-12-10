@@ -5,38 +5,24 @@ import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
   Boxes,
+  Building2,
   CalendarRange,
   Cloud,
+  Handshake,
   HardDrive,
   LayoutDashboard,
+  LogOut,
   MapPin,
   Settings,
+  ShieldCheck,
+  Users,
+  Warehouse,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { useSession } from "@/components/auth/SessionProvider";
+import { Badge } from "@/components/ui/Badge";
+import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { APP_VERSION } from "@/lib/format";
-
-const NAV_ITEMS = [
-  { href: "/", label: "Dashboard", shortLabel: "Início", icon: LayoutDashboard },
-  {
-    href: "/equipamentos",
-    label: "Equipamentos",
-    shortLabel: "Equip.",
-    icon: Boxes,
-  },
-  { href: "/eventos", label: "Eventos", shortLabel: "Eventos", icon: CalendarRange },
-  {
-    href: "/movimentacoes",
-    label: "Movimentações",
-    shortLabel: "Histórico",
-    icon: ArrowLeftRight,
-  },
-  {
-    href: "/configuracoes",
-    label: "Configurações",
-    shortLabel: "Config",
-    icon: Settings,
-  },
-];
 
 export function AppShell({
   storageMode,
@@ -46,9 +32,78 @@ export function AppShell({
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const { session, permissions, switchCompany, signOut } = useSession();
+
+  // Fullscreen layout for Login / Auth routes
+  if (pathname === "/login" || pathname.startsWith("/auth/")) {
+    return <>{children}</>;
+  }
+
+  const navItems = [
+    { href: "/", label: "Dashboard", shortLabel: "Início", icon: LayoutDashboard, show: true },
+    {
+      href: "/equipamentos",
+      label: session?.activeRole === "operator" ? "Reservados / Alocados" : "Equipamentos",
+      shortLabel: "Equip.",
+      icon: Boxes,
+      show: true,
+    },
+    { href: "/eventos", label: "Eventos", shortLabel: "Eventos", icon: CalendarRange, show: true },
+    {
+      href: "/emprestimos",
+      label: "Empréstimos",
+      shortLabel: "Emprést.",
+      icon: Handshake,
+      show: permissions.canLoanBetweenCompanies,
+    },
+    {
+      href: "/movimentacoes",
+      label: "Movimentações",
+      shortLabel: "Histórico",
+      icon: ArrowLeftRight,
+      show: true,
+    },
+    {
+      href: "/estoques",
+      label: "Locais de Estoque",
+      shortLabel: "Estoques",
+      icon: Warehouse,
+      show: permissions.canManageStockLocations,
+    },
+    {
+      href: "/empresas",
+      label: "Empresas",
+      shortLabel: "Empresas",
+      icon: Building2,
+      show: permissions.canManageCompanies,
+    },
+    {
+      href: "/usuarios",
+      label: "Usuários",
+      shortLabel: "Usuários",
+      icon: Users,
+      show: permissions.canManageUsers,
+    },
+    {
+      href: "/configuracoes",
+      label: "Configurações",
+      shortLabel: "Config",
+      icon: Settings,
+      show: true,
+    },
+  ].filter((item) => item.show);
+
+  const mobileNavItems = navItems.slice(0, 5);
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
+
+  const roleBadgeVariant =
+    session?.activeRole === "admin"
+      ? "indigo"
+      : session?.activeRole === "supervisor"
+        ? "sky"
+        : "emerald";
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -71,15 +126,50 @@ export function AppShell({
           </div>
         </div>
 
-        <nav className="flex-1 space-y-1 px-3 py-4">
-          {NAV_ITEMS.map((item) => {
+        {/* Active Company Switcher / Indicator */}
+        {session?.activeCompany && (
+          <div className="border-b border-slate-200 bg-slate-50/70 px-4 py-3">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Empresa Ativa
+            </p>
+            {session.memberships.length > 1 ? (
+              <select
+                aria-label="Selecionar empresa ativa"
+                value={session.activeCompany.id}
+                onChange={(e) => switchCompany(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+              >
+                {session.memberships.map((m) => (
+                  <option key={m.company_id} value={m.company_id}>
+                    {m.company_name} ({ROLE_LABELS[m.role]})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="mt-0.5 truncate text-xs font-bold text-slate-900">
+                {session.activeCompany.name}
+              </p>
+            )}
+            {session.activeRole && (
+              <div className="mt-2">
+                <Badge variant={roleBadgeVariant}>
+                  <ShieldCheck className="h-3 w-3" />
+                  {ROLE_LABELS[session.activeRole]}
+                </Badge>
+              </div>
+            )}
+          </div>
+        )}
+
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
                   active
                     ? "bg-indigo-50 text-indigo-700"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -96,62 +186,77 @@ export function AppShell({
           })}
         </nav>
 
-        <div className="border-t border-slate-200 p-4">
+        <div className="space-y-2.5 border-t border-slate-200 p-3.5">
+          {session?.user && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-slate-900">
+                  {session.user.fullName}
+                </p>
+                <p className="truncate text-[11px] text-slate-500">
+                  {session.user.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={signOut}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                title="Sair"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
           <Link
             href="/configuracoes"
-            className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition ${
+            className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-[11px] transition ${
               storageMode === "supabase"
                 ? "border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-50"
                 : "border-amber-200 bg-amber-50/70 text-amber-900 hover:bg-amber-50"
             }`}
           >
             {storageMode === "supabase" ? (
-              <Cloud className="h-4 w-4 shrink-0 text-emerald-600" />
+              <Cloud className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
             ) : (
-              <HardDrive className="h-4 w-4 shrink-0 text-amber-600" />
+              <HardDrive className="h-3.5 w-3.5 shrink-0 text-amber-600" />
             )}
-            <div className="min-w-0">
-              <p className="font-semibold leading-tight">
-                {storageMode === "supabase" ? "Supabase Cloud" : "Modo Local"}
-              </p>
-              <p className="truncate text-[11px] opacity-80">
-                {storageMode === "supabase"
-                  ? "PostgreSQL sincronizado"
-                  : "Conectar Supabase →"}
-              </p>
-            </div>
+            <span className="truncate font-semibold">
+              {storageMode === "supabase" ? "Supabase Cloud" : "Modo Local"}
+            </span>
           </Link>
         </div>
       </aside>
 
       {/* Mobile Top Header */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur lg:hidden">
-        <Link href="/" className="flex items-center gap-2.5">
+        <Link href="/" className="flex items-center gap-2">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
             <MapPin className="h-4 w-4" />
           </div>
-          <span className="text-base font-bold tracking-tight text-slate-900">
-            Aloca
-          </span>
+          <div className="min-w-0">
+            <span className="block text-sm font-bold leading-tight text-slate-900">
+              {session?.activeCompany?.name || "Aloca"}
+            </span>
+            {session?.activeRole && (
+              <span className="text-[10px] font-medium text-indigo-600">
+                {ROLE_LABELS[session.activeRole]}
+              </span>
+            )}
+          </div>
         </Link>
-        <Link
-          href="/configuracoes"
-          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
-            storageMode === "supabase"
-              ? "bg-emerald-50 text-emerald-700"
-              : "bg-amber-50 text-amber-800"
-          }`}
-        >
-          {storageMode === "supabase" ? (
-            <>
-              <Cloud className="h-3.5 w-3.5" /> Supabase
-            </>
-          ) : (
-            <>
-              <HardDrive className="h-3.5 w-3.5" /> Local
-            </>
+        <div className="flex items-center gap-2">
+          {session && (
+            <button
+              type="button"
+              onClick={signOut}
+              className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+              aria-label="Sair"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           )}
-        </Link>
+        </div>
       </header>
 
       {/* Main Content */}
@@ -163,7 +268,7 @@ export function AppShell({
 
       {/* Mobile Bottom Navigation */}
       <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-slate-200 bg-white lg:hidden">
-        {NAV_ITEMS.map((item) => {
+        {mobileNavItems.map((item) => {
           const Icon = item.icon;
           const active = isActive(item.href);
           return (

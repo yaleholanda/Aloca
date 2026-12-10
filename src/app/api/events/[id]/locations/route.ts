@@ -13,7 +13,8 @@ export async function POST(
     const { id } = await context.params;
     const body = await request.json();
     const parsed = createLocationSchema.parse(body);
-    const location = await getAlocaService().createEventLocation(id, parsed);
+    const service = await getAlocaService();
+    const location = await service.createEventLocation(id, parsed);
     return NextResponse.json({ location }, { status: 201 });
   } catch (error) {
     return handleApiError(error);

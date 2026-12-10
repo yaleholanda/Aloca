@@ -3,19 +3,30 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArchiveX,
+  ArrowLeftRight,
   Boxes,
   Eye,
+  Handshake,
   MapPin,
   Pencil,
   Plus,
   Search,
   Trash2,
 } from "lucide-react";
+import { useSession } from "@/components/auth/SessionProvider";
+import {
+  LoanEquipmentModal,
+  TransferCompanyModal,
+} from "@/components/equipments/CompanyEquipmentModals";
 import { EquipmentDetailDrawer } from "@/components/equipments/EquipmentDetailDrawer";
 import { EquipmentFormModal } from "@/components/equipments/EquipmentFormModal";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { EQUIPMENT_STATUS_LABELS } from "@/lib/format";
+import {
+  ALLOCATION_STATUS_LABELS,
+  EQUIPMENT_STATUS_LABELS,
+} from "@/lib/format";
 import { apiFetch } from "@/lib/http";
 import {
   EQUIPMENT_CATEGORIES,
@@ -31,6 +42,9 @@ function statusVariant(status: EquipmentStatus) {
 }
 
 export default function EquipmentsPage() {
+  const { session, permissions } = useSession();
+  const isOperator = session?.activeRole === "operator";
+
   const [equipments, setEquipments] = useState<EquipmentWithAvailability[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +59,10 @@ export default function EquipmentsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<EquipmentWithAvailability | null>(null);
   const [drawerEquipmentId, setDrawerEquipmentId] = useState<string | null>(null);
+  const [transferTarget, setTransferTarget] =
+    useState<EquipmentWithAvailability | null>(null);
+  const [loanTarget, setLoanTarget] =
+    useState<EquipmentWithAvailability | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -85,6 +103,31 @@ export default function EquipmentsPage() {
     });
   }, [equipments, search, categoryFilter, typeFilter, statusFilter]);
 
+  async function handleRetire(eq: EquipmentWithAvailability) {
+    if (
+      !window.confirm(
+        `Dar baixa patrimonial em "${eq.code} - ${eq.name}"? O equipamento ficará inativo no inventário.`
+      )
+    ) {
+      return;
+    }
+    try {
+      setError(null);
+      await apiFetch(`/api/equipments/${eq.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          status: "retired",
+          performed_by: session?.user.fullName,
+        }),
+      });
+      await load();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Erro ao baixar equipamento."
+      );
+    }
+  }
+
   async function handleDelete(eq: EquipmentWithAvailability) {
     if (
       !window.confirm(
@@ -98,7 +141,9 @@ export default function EquipmentsPage() {
       await apiFetch(`/api/equipments/${eq.id}`, { method: "DELETE" });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao excluir equipamento.");
+      setError(
+        err instanceof Error ? err.message : "Erro ao excluir equipamento."
+      );
     }
   }
 
@@ -107,24 +152,27 @@ export default function EquipmentsPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Equipamentos
+            {isOperator ? "Equipamentos Reservados e Alocados" : "Equipamentos"}
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Inventário híbrido com itens patrimoniados únicos e controle por
-            lote/quantidade.
+            {isOperator
+              ? "Visão do Operador: equipamentos reservados ou alocados nos eventos desta empresa."
+              : "Inventário híbrido da empresa, itens emprestados, baixas e transferências entre empresas."}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditing(null);
-            setModalOpen(true);
-          }}
-          className="btn-primary"
-        >
-          <Plus className="h-4 w-4" />
-          Novo Equipamento
-        </button>
+        {permissions.canManageEquipments && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditing(null);
+              setModalOpen(true);
+            }}
+            className="btn-primary"
+          >
+            <Plus className="h-4 w-4" />
+            Novo Equipamento
+          </button>
+        )}
       </div>
 
       {error && (
@@ -159,7 +207,9 @@ export default function EquipmentsPage() {
         </select>
         <select
           value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value as "all" | TrackingType)}
+          onChange={(e) =>
+            setTypeFilter(e.target.value as "all" | TrackingType)
+          }
           className="input-field"
         >
           <option value="all">Todos os tipos</option>
@@ -180,7 +230,6 @@ export default function EquipmentsPage() {
         </select>
       </div>
 
-      {/* Content */}
       {loading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
           Carregando inventário...
@@ -188,20 +237,30 @@ export default function EquipmentsPage() {
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Boxes className="h-6 w-6" />}
-          title="Nenhum equipamento encontrado"
-          description="Cadastre seu primeiro equipamento ou ajuste os filtros de busca."
+          title={
+            isOperator
+              ? "Nenhum equipamento reservado ou alocado"
+              : "Nenhum equipamento encontrado"
+          }
+          description={
+            isOperator
+              ? "Assim que houver reservas ou alocações em eventos, elas aparecerão aqui."
+              : "Cadastre equipamentos no inventário desta empresa ou ajuste os filtros."
+          }
           action={
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(null);
-                setModalOpen(true);
-              }}
-              className="btn-primary"
-            >
-              <Plus className="h-4 w-4" />
-              Cadastrar Equipamento
-            </button>
+            permissions.canManageEquipments ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setModalOpen(true);
+                }}
+                className="btn-primary"
+              >
+                <Plus className="h-4 w-4" />
+                Cadastrar Equipamento
+              </button>
+            ) : undefined
           }
         />
       ) : (
@@ -212,25 +271,27 @@ export default function EquipmentsPage() {
                 <tr>
                   <th className="px-4 py-3">Equipamento</th>
                   <th className="px-4 py-3">Tipo / Estoque</th>
-                  <th className="px-4 py-3">Localização Atual</th>
+                  <th className="px-4 py-3">Posição Atual</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((eq) => (
-                  <tr
-                    key={eq.id}
-                    className="transition hover:bg-slate-50/70"
-                  >
+                  <tr key={eq.id} className="transition hover:bg-slate-50/70">
                     <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="rounded bg-indigo-50 px-2 py-0.5 font-mono text-xs font-semibold text-indigo-700">
                           {eq.code}
                         </span>
                         <span className="text-xs text-slate-500">
                           {eq.category}
                         </span>
+                        {eq.is_borrowed && (
+                          <Badge variant="sky">
+                            Emprestado de {eq.owner_company_name}
+                          </Badge>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -258,36 +319,80 @@ export default function EquipmentsPage() {
                         <strong className="text-emerald-700">
                           {eq.available_quantity}
                         </strong>{" "}
-                        disp. / <strong>{eq.total_quantity}</strong> total
+                        disp. /{" "}
+                        <strong>
+                          {eq.is_borrowed
+                            ? eq.borrowed_quantity
+                            : eq.total_quantity}
+                        </strong>{" "}
+                        total
                       </p>
+                      {(eq.reserved_quantity > 0 ||
+                        eq.loaned_out_quantity > 0) && (
+                        <p className="text-[11px] text-slate-500">
+                          {eq.reserved_quantity > 0
+                            ? `${eq.reserved_quantity} res.`
+                            : ""}
+                          {eq.reserved_quantity > 0 && eq.loaned_out_quantity > 0
+                            ? " • "
+                            : ""}
+                          {eq.loaned_out_quantity > 0
+                            ? `${eq.loaned_out_quantity} emprest.`
+                            : ""}
+                        </p>
+                      )}
                     </td>
 
                     <td className="px-4 py-3.5">
-                      {eq.active_positions.length === 0 ? (
-                        <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-                          <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                          {eq.base_location}
-                        </span>
-                      ) : (
-                        <div className="space-y-1">
-                          {eq.active_positions.map((pos) => (
-                            <Link
-                              key={pos.allocation_id}
-                              href={`/eventos/${pos.event_id}`}
-                              className="flex items-center gap-1.5 text-xs text-indigo-700 hover:underline"
-                            >
-                              <MapPin className="h-3.5 w-3.5 shrink-0" />
-                              <span>
-                                <strong>{pos.event_name}</strong> •{" "}
-                                {pos.location_name}
-                                {eq.tracking_type === "bulk"
-                                  ? ` (${pos.quantity} un.)`
-                                  : ""}
-                              </span>
-                            </Link>
-                          ))}
-                        </div>
-                      )}
+                      <div className="space-y-1">
+                        {eq.active_positions.length === 0 &&
+                        eq.active_loans_out.length === 0 ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                            <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                            {eq.base_location}
+                          </span>
+                        ) : (
+                          <>
+                            {eq.active_positions.map((pos) => (
+                              <Link
+                                key={pos.allocation_id}
+                                href={`/eventos/${pos.event_id}`}
+                                className="flex flex-wrap items-center gap-1.5 text-xs text-indigo-700 hover:underline"
+                              >
+                                <Badge
+                                  variant={
+                                    pos.status === "reserved"
+                                      ? "amber"
+                                      : "indigo"
+                                  }
+                                >
+                                  {ALLOCATION_STATUS_LABELS[pos.status]}
+                                </Badge>
+                                <span>
+                                  <strong>{pos.event_name}</strong> •{" "}
+                                  {pos.location_name}
+                                  {eq.tracking_type === "bulk"
+                                    ? ` (${pos.quantity} un.)`
+                                    : ""}
+                                </span>
+                              </Link>
+                            ))}
+                            {eq.active_loans_out.map((l) => (
+                              <div
+                                key={l.loan_id}
+                                className="flex items-center gap-1.5 text-xs text-violet-700"
+                              >
+                                <Handshake className="h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                  Emprestado p/{" "}
+                                  <strong>{l.borrower_company_name}</strong> (
+                                  {l.quantity} un.)
+                                </span>
+                              </div>
+                            ))}
+                          </>
+                        )}
+                      </div>
                     </td>
 
                     <td className="px-4 py-3.5">
@@ -302,29 +407,76 @@ export default function EquipmentsPage() {
                           type="button"
                           onClick={() => setDrawerEquipmentId(eq.id)}
                           className="rounded-lg p-1.5 text-slate-500 hover:bg-indigo-50 hover:text-indigo-700"
-                          title="Rastreamento e histórico"
+                          title="Detalhes e histórico"
                         >
                           <Eye className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditing(eq);
-                            setModalOpen(true);
-                          }}
-                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                          title="Editar"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(eq)}
-                          className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
-                          title="Excluir"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+
+                        {!eq.is_borrowed &&
+                          permissions.canTransferBetweenCompanies &&
+                          eq.status === "available" &&
+                          eq.available_quantity > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setTransferTarget(eq)}
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-violet-50 hover:text-violet-700"
+                              title="Transferir para outra empresa"
+                            >
+                              <ArrowLeftRight className="h-4 w-4" />
+                            </button>
+                          )}
+
+                        {!eq.is_borrowed &&
+                          permissions.canLoanBetweenCompanies &&
+                          eq.status === "available" &&
+                          eq.available_quantity > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setLoanTarget(eq)}
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-700"
+                              title="Emprestar para outra empresa"
+                            >
+                              <Handshake className="h-4 w-4" />
+                            </button>
+                          )}
+
+                        {!eq.is_borrowed && permissions.canManageEquipments && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditing(eq);
+                              setModalOpen(true);
+                            }}
+                            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                            title="Editar"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                        )}
+
+                        {!eq.is_borrowed &&
+                          permissions.canRetireEquipment &&
+                          eq.status !== "retired" && (
+                            <button
+                              type="button"
+                              onClick={() => handleRetire(eq)}
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-800"
+                              title="Baixar equipamento (Admin)"
+                            >
+                              <ArchiveX className="h-4 w-4" />
+                            </button>
+                          )}
+
+                        {!eq.is_borrowed && permissions.canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(eq)}
+                            className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                            title="Excluir (Admin)"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -335,16 +487,31 @@ export default function EquipmentsPage() {
         </div>
       )}
 
-      <EquipmentFormModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        equipment={editing}
-        onSaved={load}
-      />
+      {permissions.canManageEquipments && (
+        <EquipmentFormModal
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          equipment={editing}
+          onSaved={load}
+        />
+      )}
 
       <EquipmentDetailDrawer
         equipmentId={drawerEquipmentId}
         onClose={() => setDrawerEquipmentId(null)}
+      />
+
+      <TransferCompanyModal
+        equipment={transferTarget}
+        onClose={() => setTransferTarget(null)}
+        onCompleted={load}
+      />
+
+      <LoanEquipmentModal
+        open={Boolean(loanTarget)}
+        preselectedEquipment={loanTarget}
+        onClose={() => setLoanTarget(null)}
+        onCompleted={load}
       />
     </div>
   );

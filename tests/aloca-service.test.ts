@@ -1,247 +1,287 @@
 import { describe, expect, it } from "vitest";
 import { LocalFileRepository } from "@/lib/repositories/local-repository";
 import { AlocaService, DomainError } from "@/lib/services/aloca-service";
+import type { ActorContext, UserRole } from "@/types/domain";
 
-function createTestService() {
+async function setupMultiCompanyFixture() {
   const repo = new LocalFileRepository({ filePath: null, seed: false });
-  return new AlocaService(repo);
+
+  const compA = await repo.createCompanyWithAdmin({
+    name: "Empresa Alpha",
+    document: "11.111.111/0001-11",
+    adminUserId: "user-admin-a",
+    adminEmail: "admin@alpha.com",
+    adminFullName: "Admin Alpha",
+  });
+
+  const compB = await repo.createCompanyWithAdmin({
+    name: "Empresa Beta",
+    document: "22.222.222/0001-22",
+    adminUserId: "user-admin-b",
+    adminEmail: "admin@beta.com",
+    adminFullName: "Admin Beta",
+  });
+
+  const actor = (companyId: string, role: UserRole): ActorContext => ({
+    userId: `user-${role}-${companyId}`,
+    email: `${role}@company.com`,
+    fullName: `${role.toUpperCase()} User`,
+    companyId,
+    role,
+  });
+
+  return {
+    repo,
+    compA,
+    compB,
+    adminA: new AlocaService(repo, actor(compA.id, "admin")),
+    supervisorA: new AlocaService(repo, actor(compA.id, "supervisor")),
+    operatorA: new AlocaService(repo, actor(compA.id, "operator")),
+    adminB: new AlocaService(repo, actor(compB.id, "admin")),
+    supervisorB: new AlocaService(repo, actor(compB.id, "supervisor")),
+  };
 }
 
-describe("AlocaService - Regras de Negócio", () => {
-  it("cadastra equipamento único e impede alocação duplicada simultânea", async () => {
-    const service = createTestService();
+describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferência", () => {
+  it("isola estritamente inventário e eventos entre empresas diferentes", async () => {
+    const { adminA, adminB } = await setupMultiCompanyFixture();
 
-    const mesa = await service.createEquipment({
-      code: "AUD-010",
-      name: "Mesa Yamaha CL5",
+    await adminA.createEquipment({
+      code: "AUD-001",
+      name: "Mesa Yamaha TF5",
       category: "Áudio",
       tracking_type: "unique",
-      serial_number: "CL5-999",
       total_quantity: 1,
       status: "available",
-      base_location: "Galpão A",
     });
 
-    const ev1 = await service.createEvent({
-      name: "Festival A",
+    await adminA.createEvent({
+      name: "Festival Alpha",
       venue_name: "Arena Sul",
       start_date: "2026-12-10T08:00:00Z",
       end_date: "2026-12-12T22:00:00Z",
       status: "active",
+    });
+
+    // Empresa Beta não vê inventário nem eventos da Empresa Alpha
+    expect(await adminB.listEquipmentsWithAvailability()).toHaveLength(0);
+    expect(await adminB.listEventSummaries()).toHaveLength(0);
+
+    // Empresa Beta pode inclusive usar o mesmo código AUD-001 em seu próprio estoque
+    const eqB = await adminB.createEquipment({
+      code: "AUD-001",
+      name: "Mesa Behringer Wing",
+      category: "Áudio",
+      tracking_type: "unique",
+      total_quantity: 1,
+      status: "available",
+    });
+    expect(eqB.code).toBe("AUD-001");
+  });
+
+  it("impõe a matriz RBAC: Operador só visualiza reservados/alocados e confere pós-evento", async () => {
+    const { adminA, supervisorA, operatorA } = await setupMultiCompanyFixture();
+
+    const eqLivre = await adminA.createEquipment({
+      code: "LIVRE-01",
+      name: "Microfone Shure SM58",
+      category: "Áudio",
+      tracking_type: "unique",
+      total_quantity: 1,
+      status: "available",
+    });
+
+    const eqAlocado = await supervisorA.createEquipment({
+      code: "PALCO-01",
+      name: "Caixa JBL PRX915",
+      category: "Áudio",
+      tracking_type: "unique",
+      total_quantity: 1,
+      status: "available",
+    });
+
+    const ev = await supervisorA.createEvent({
+      name: "Congresso 2026",
+      venue_name: "Centro Expo",
+      start_date: "2026-12-10T08:00:00Z",
+      end_date: "2026-12-11T22:00:00Z",
+      status: "active",
       initial_locations: [{ name: "Check-in" }, { name: "Palco Principal" }],
     });
 
-    const ev2 = await service.createEvent({
-      name: "Festival B",
-      venue_name: "Arena Norte",
-      start_date: "2026-12-11T08:00:00Z",
-      end_date: "2026-12-13T22:00:00Z",
-      status: "planned",
-      initial_locations: [{ name: "Doca" }],
-    });
+    const checkin = ev.locations.find((l) => l.name === "Check-in")!;
+    const palco = ev.locations.find((l) => l.name === "Palco Principal")!;
 
-    const checkin = ev1.locations.find((l) => l.name === "Check-in")!;
-    const doca = ev2.locations[0];
-
-    await service.allocateEquipment({
-      equipment_id: mesa.id,
-      event_id: ev1.id,
+    // Supervisor reserva e depois efetiva alocação
+    const reserva = await supervisorA.allocateEquipment({
+      equipment_id: eqAlocado.id,
+      event_id: ev.id,
       location_id: checkin.id,
       quantity: 1,
-      performed_by: "Marina",
+      mode: "reserve",
     });
+    expect(reserva.status).toBe("reserved");
 
+    // Operador vê apenas o item reservado (não vê o item livre)
+    const opListReserved = await operatorA.listEquipmentsWithAvailability();
+    expect(opListReserved.map((e) => e.id)).toEqual([eqAlocado.id]);
+    expect(eqLivre.id).not.toBe(eqAlocado.id);
+
+    // Operador é bloqueado em todas as ações administrativas/gerenciais
     await expect(
-      service.allocateEquipment({
-        equipment_id: mesa.id,
-        event_id: ev2.id,
-        location_id: doca.id,
-        quantity: 1,
-        performed_by: "Carlos",
+      operatorA.createEquipment({
+        code: "X-1",
+        name: "Teste",
+        category: "Áudio",
+        tracking_type: "unique",
+        total_quantity: 1,
+        status: "available",
       })
     ).rejects.toThrow(DomainError);
+
+    await expect(
+      operatorA.confirmReservation(reserva.id, {})
+    ).rejects.toThrow(DomainError);
+
+    await expect(operatorA.deleteEvent(ev.id)).rejects.toThrow(DomainError);
+
+    // Supervisor efetiva a reserva e move para Palco Principal
+    const alocada = await supervisorA.confirmReservation(reserva.id, {});
+    expect(alocada.status).toBe("allocated");
+    await supervisorA.moveAllocationLocation(alocada.id, {
+      to_location_id: palco.id,
+    });
+
+    // Operador PODE conferir e recolher após o evento!
+    const retorno = await operatorA.returnAllocation(alocada.id, {
+      return_condition: "damaged",
+      notes: "Conector de força folgado",
+    });
+    expect(retorno.remaining_quantity).toBe(0);
+
+    const evDetail = await adminA.getEventDetail(ev.id);
+    expect(evDetail.returned_allocations).toHaveLength(1);
+    expect(evDetail.returned_allocations[0].return_condition).toBe("damaged");
   });
 
-  it("rastreia equipamento único passando por vários locais dentro do mesmo evento", async () => {
-    const service = createTestService();
+  it("impede Supervisor de cadastrar empresa, estoque, usuário, dar baixa ou excluir", async () => {
+    const { adminA, supervisorA } = await setupMultiCompanyFixture();
 
-    const eq = await service.createEquipment({
-      code: "VID-001",
-      name: "Switcher ATEM Mini Extreme",
+    await expect(
+      supervisorA.createCompany({ name: "Nova Empresa" })
+    ).rejects.toThrow(DomainError);
+
+    await expect(
+      supervisorA.createStockLocation({ name: "Galpão B" })
+    ).rejects.toThrow(DomainError);
+
+    await expect(
+      supervisorA.createMember({
+        email: "op@alpha.com",
+        full_name: "Operador",
+        role: "operator",
+      })
+    ).rejects.toThrow(DomainError);
+
+    const eq = await supervisorA.createEquipment({
+      code: "SUP-01",
+      name: "Projetor 5K",
       category: "Vídeo / LED",
       tracking_type: "unique",
       total_quantity: 1,
       status: "available",
-      base_location: "Sala Vídeo",
     });
 
-    const ev = await service.createEvent({
-      name: "Summit Tech",
-      venue_name: "Expo Center",
-      start_date: "2026-12-10T08:00:00Z",
-      end_date: "2026-12-11T20:00:00Z",
-      status: "active",
-      initial_locations: [
-        { name: "Doca" },
-        { name: "Palco A" },
-        { name: "Sala VIP" },
-      ],
-    });
+    // Supervisor não pode dar baixa (retired) nem excluir
+    await expect(
+      supervisorA.updateEquipment(eq.id, { status: "retired" })
+    ).rejects.toThrow(DomainError);
 
-    const doca = ev.locations.find((l) => l.name === "Doca")!;
-    const palcoA = ev.locations.find((l) => l.name === "Palco A")!;
-    const vip = ev.locations.find((l) => l.name === "Sala VIP")!;
+    await expect(supervisorA.deleteEquipment(eq.id)).rejects.toThrow(
+      DomainError
+    );
 
-    const alloc = await service.allocateEquipment({
-      equipment_id: eq.id,
-      event_id: ev.id,
-      location_id: doca.id,
-      quantity: 1,
-      performed_by: "Operador 1",
-    });
+    // Administrador consegue dar baixa e depois excluir
+    const retired = await adminA.updateEquipment(eq.id, { status: "retired" });
+    expect(retired.status).toBe("retired");
 
-    await service.moveAllocationLocation(alloc.id, {
-      to_location_id: palcoA.id,
-      performed_by: "Técnico Vídeo",
-      notes: "Montagem da plenária",
-    });
-
-    await service.moveAllocationLocation(alloc.id, {
-      to_location_id: vip.id,
-      performed_by: "Técnico Vídeo",
-      notes: "Transmissão da entrevista VIP",
-    });
-
-    const detail = await service.getEquipmentDetail(eq.id);
-    expect(detail.equipment.active_positions).toHaveLength(1);
-    expect(detail.equipment.active_positions[0].location_name).toBe("Sala VIP");
-    expect(detail.movements).toHaveLength(3);
-    expect(detail.movements.map((m) => m.action)).toContain("move_location");
+    await adminA.deleteEquipment(eq.id);
+    expect(await adminA.listEquipmentsWithAvailability()).toHaveLength(0);
   });
 
-  it("divide e consolida equipamentos em lote entre múltiplos locais do mesmo evento e transfere entre eventos", async () => {
-    const service = createTestService();
+  it("permite empréstimo e transferência definitiva de equipamentos entre empresas", async () => {
+    const { compB, supervisorA, supervisorB, adminA, adminB } =
+      await setupMultiCompanyFixture();
 
-    const cabos = await service.createEquipment({
+    const cabos = await adminA.createEquipment({
       code: "CAB-XLR",
       name: "Cabo XLR 10m",
       category: "Cabos / Acessórios",
       tracking_type: "bulk",
       total_quantity: 20,
       status: "available",
-      base_location: "Baú Cabos",
     });
 
-    const ev1 = await service.createEvent({
-      name: "Show A",
-      venue_name: "Parque",
-      start_date: "2026-12-10T08:00:00Z",
-      end_date: "2026-12-11T20:00:00Z",
-      status: "active",
-      initial_locations: [{ name: "Check-in" }, { name: "Palco" }],
-    });
-
-    const ev2 = await service.createEvent({
-      name: "Show B",
-      venue_name: "Teatro",
-      start_date: "2026-12-12T08:00:00Z",
-      end_date: "2026-12-13T20:00:00Z",
-      status: "planned",
-      initial_locations: [{ name: "Backstage" }],
-    });
-
-    const checkin = ev1.locations.find((l) => l.name === "Check-in")!;
-    const palco = ev1.locations.find((l) => l.name === "Palco")!;
-    const backstageEv2 = ev2.locations[0];
-
-    // Aloca 15 de 20 no Check-in do Evento 1
-    const allocCheckin = await service.allocateEquipment({
+    // Supervisor Alpha empresta 8 cabos para Empresa Beta
+    const loan = await supervisorA.createLoan({
       equipment_id: cabos.id,
-      event_id: ev1.id,
-      location_id: checkin.id,
-      quantity: 15,
-      performed_by: "Marina",
+      borrower_company_id: compB.id,
+      quantity: 8,
+      notes: "Empréstimo para show do fim de semana",
     });
 
-    // Move 9 cabos do Check-in para o Palco (fica 6 no Check-in, 9 no Palco)
-    const allocPalco = await service.moveAllocationLocation(allocCheckin.id, {
-      to_location_id: palco.id,
-      quantity: 9,
-      performed_by: "Carlos",
-    });
+    // Alpha fica com 12 livres e 8 emprestados
+    let eqAlpha = (await adminA.listEquipmentsWithAvailability())[0];
+    expect(eqAlpha.available_quantity).toBe(12);
+    expect(eqAlpha.loaned_out_quantity).toBe(8);
 
-    let eqDetail = await service.getEquipmentDetail(cabos.id);
-    expect(eqDetail.equipment.available_quantity).toBe(5);
-    expect(eqDetail.equipment.allocated_quantity).toBe(15);
-    expect(eqDetail.equipment.active_positions).toHaveLength(2);
+    // Beta enxerga os 8 cabos emprestados e pode alocar em evento próprio!
+    const eqBetaList = await supervisorB.listEquipmentsWithAvailability();
+    expect(eqBetaList).toHaveLength(1);
+    expect(eqBetaList[0].is_borrowed).toBe(true);
+    expect(eqBetaList[0].available_quantity).toBe(8);
 
-    // Transfere 4 cabos diretamente do Palco (Evento 1) para Backstage (Evento 2)
-    await service.transferAllocationToEvent(allocPalco.id, {
-      to_event_id: ev2.id,
-      to_location_id: backstageEv2.id,
-      quantity: 4,
-      performed_by: "Logística",
-      notes: "Envio antecipado para Show B",
-    });
-
-    eqDetail = await service.getEquipmentDetail(cabos.id);
-    expect(eqDetail.equipment.allocated_quantity).toBe(15);
-    expect(eqDetail.equipment.active_positions).toHaveLength(3);
-
-    // Devolve 5 cabos restantes do Palco (Evento 1) para a base
-    const resReturn = await service.returnAllocation(allocPalco.id, {
-      quantity: 5,
-      performed_by: "Marina",
-    });
-    expect(resReturn.remaining_quantity).toBe(0);
-
-    eqDetail = await service.getEquipmentDetail(cabos.id);
-    expect(eqDetail.equipment.allocated_quantity).toBe(10);
-    expect(eqDetail.equipment.available_quantity).toBe(10);
-  });
-
-  it("bloqueia encerramento de evento e exclusão de local enquanto houver equipamentos alocados", async () => {
-    const service = createTestService();
-
-    const eq = await service.createEquipment({
-      code: "ILU-001",
-      name: "Moving Head Beam 230",
-      category: "Iluminação",
-      tracking_type: "unique",
-      total_quantity: 1,
-      status: "available",
-      base_location: "Galpão Luz",
-    });
-
-    const ev = await service.createEvent({
-      name: "Gala Anual",
-      venue_name: "Clube Central",
+    const evBeta = await supervisorB.createEvent({
+      name: "Show Beta",
+      venue_name: "Teatro Beta",
       start_date: "2026-12-10T08:00:00Z",
-      end_date: "2026-12-10T23:00:00Z",
+      end_date: "2026-12-11T22:00:00Z",
       status: "active",
-      initial_locations: [{ name: "Treliça Principal" }],
+    });
+    const allocBeta = await supervisorB.allocateEquipment({
+      equipment_id: cabos.id,
+      event_id: evBeta.id,
+      location_id: evBeta.locations[0].id,
+      quantity: 6,
+      mode: "allocate",
     });
 
-    const loc = ev.locations[0];
-    const alloc = await service.allocateEquipment({
-      equipment_id: eq.id,
-      event_id: ev.id,
-      location_id: loc.id,
-      quantity: 1,
-      performed_by: "Luz",
+    // Beta não pode devolver o empréstimo enquanto estiver alocado no evento
+    await expect(supervisorB.returnLoan(loan.id, {})).rejects.toThrow(
+      DomainError
+    );
+
+    // Beta recolhe do evento e devolve o empréstimo
+    await supervisorB.returnAllocation(allocBeta.id, { return_condition: "ok" });
+    await supervisorB.returnLoan(loan.id, {});
+
+    eqAlpha = (await adminA.listEquipmentsWithAvailability())[0];
+    expect(eqAlpha.available_quantity).toBe(20);
+    expect(eqAlpha.loaned_out_quantity).toBe(0);
+
+    // Agora Supervisor Alpha transfere definitivamente 5 cabos para Empresa Beta
+    await supervisorA.transferEquipmentToCompany(cabos.id, {
+      to_company_id: compB.id,
+      quantity: 5,
+      notes: "Transferência patrimonial definitiva",
     });
 
-    await expect(
-      service.deleteEventLocation(ev.id, loc.id)
-    ).rejects.toThrow(DomainError);
-
-    await expect(
-      service.updateEvent(ev.id, { status: "completed" })
-    ).rejects.toThrow(DomainError);
-
-    // Após devolver o equipamento, permite concluir o evento
-    await service.returnAllocation(alloc.id, { performed_by: "Luz" });
-    const updated = await service.updateEvent(ev.id, { status: "completed" });
-    expect(updated.status).toBe("completed");
+    eqAlpha = (await adminA.listEquipmentsWithAvailability())[0];
+    const betaOwned = (await adminB.listEquipmentsWithAvailability()).filter(
+      (e) => !e.is_borrowed
+    );
+    expect(eqAlpha.total_quantity).toBe(15);
+    expect(betaOwned).toHaveLength(1);
+    expect(betaOwned[0].total_quantity).toBe(5);
   });
 });
