@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 import {
   ArchiveX,
   ArrowLeftRight,
+  BookmarkCheck,
   Boxes,
+  CheckCircle2,
   Eye,
   Handshake,
   MapPin,
@@ -13,6 +16,7 @@ import {
   Plus,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import { useSession } from "@/components/auth/SessionProvider";
 import {
@@ -44,10 +48,45 @@ function statusVariant(status: EquipmentStatus) {
   return "rose" as const;
 }
 
-export default function EquipmentsPage() {
+type EquipmentViewFilter =
+  | "all"
+  | "inventario"
+  | "reservados"
+  | "em_eventos"
+  | "emprestados"
+  | "disponiveis";
+
+const VALID_VIEWS = new Set<EquipmentViewFilter>([
+  "all",
+  "inventario",
+  "reservados",
+  "em_eventos",
+  "emprestados",
+  "disponiveis",
+]);
+
+function parseViewFilter(raw: string | null): EquipmentViewFilter {
+  if (raw && VALID_VIEWS.has(raw as EquipmentViewFilter)) {
+    return raw as EquipmentViewFilter;
+  }
+  return "all";
+}
+
+function EquipmentsPageContent() {
   const { session, permissions } = useSession();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const toast = useToast();
   const isOperator = session?.activeRole === "operator";
+  const viewFilter = parseViewFilter(searchParams.get("visao"));
+
+  function setViewFilter(next: EquipmentViewFilter) {
+    if (next === "all") {
+      router.replace("/equipamentos", { scroll: false });
+    } else {
+      router.replace(`/equipamentos?visao=${next}`, { scroll: false });
+    }
+  }
 
   const {
     data: eqRes,
@@ -81,9 +120,51 @@ export default function EquipmentsPage() {
   } | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
 
+  const viewCounts = useMemo(() => {
+    const inventario = equipments.filter(
+      (eq) => !eq.is_borrowed && eq.status !== "retired"
+    );
+    const reservados = equipments.filter((eq) => eq.reserved_quantity > 0);
+    const emEventos = equipments.filter((eq) => eq.allocated_quantity > 0);
+    const emprestados = equipments.filter(
+      (eq) => !eq.is_borrowed && eq.loaned_out_quantity > 0
+    );
+    const disponiveis = equipments.filter(
+      (eq) =>
+        !eq.is_borrowed &&
+        eq.status === "available" &&
+        eq.available_quantity > 0
+    );
+    return {
+      all: equipments.length,
+      inventario: inventario.reduce((s, e) => s + e.total_quantity, 0),
+      reservados: reservados.reduce((s, e) => s + e.reserved_quantity, 0),
+      em_eventos: emEventos.reduce((s, e) => s + e.allocated_quantity, 0),
+      emprestados: emprestados.reduce((s, e) => s + e.loaned_out_quantity, 0),
+      disponiveis: disponiveis.reduce((s, e) => s + e.available_quantity, 0),
+    };
+  }, [equipments]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return equipments.filter((eq) => {
+      if (viewFilter === "inventario") {
+        if (eq.is_borrowed || eq.status === "retired") return false;
+      } else if (viewFilter === "reservados") {
+        if (eq.reserved_quantity <= 0) return false;
+      } else if (viewFilter === "em_eventos") {
+        if (eq.allocated_quantity <= 0) return false;
+      } else if (viewFilter === "emprestados") {
+        if (eq.is_borrowed || eq.loaned_out_quantity <= 0) return false;
+      } else if (viewFilter === "disponiveis") {
+        if (
+          eq.is_borrowed ||
+          eq.status !== "available" ||
+          eq.available_quantity <= 0
+        ) {
+          return false;
+        }
+      }
       if (categoryFilter !== "all" && eq.category !== categoryFilter) {
         return false;
       }
@@ -98,7 +179,7 @@ export default function EquipmentsPage() {
         (eq.model ?? "").toLowerCase().includes(q)
       );
     });
-  }, [equipments, search, categoryFilter, typeFilter, statusFilter]);
+  }, [equipments, viewFilter, search, categoryFilter, typeFilter, statusFilter]);
 
   async function handleConfirmAction() {
     if (!confirmAction) return;
@@ -165,6 +246,112 @@ export default function EquipmentsPage() {
           {error}
         </div>
       )}
+
+      {/* Quick Status View Tabs (aligned with Dashboard KPI cards) */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          {
+            id: "all" as const,
+            label: "Todos",
+            count: `${viewCounts.all} itens`,
+            activeClass: "border-slate-800 bg-slate-900 text-white",
+            idleClass:
+              "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900",
+            icon: null,
+            show: true,
+          },
+          {
+            id: "inventario" as const,
+            label: "Inventário",
+            count: `${viewCounts.inventario} un.`,
+            activeClass: "border-indigo-600 bg-indigo-600 text-white",
+            idleClass:
+              "border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/50",
+            icon: Boxes,
+            show: !isOperator,
+          },
+          {
+            id: "reservados" as const,
+            label: "Reservados",
+            count: `${viewCounts.reservados} un.`,
+            activeClass: "border-amber-600 bg-amber-600 text-white",
+            idleClass:
+              "border-slate-200 bg-white text-amber-800 hover:border-amber-300 hover:bg-amber-50/50",
+            icon: BookmarkCheck,
+            show: true,
+          },
+          {
+            id: "em_eventos" as const,
+            label: "Em Eventos",
+            count: `${viewCounts.em_eventos} un.`,
+            activeClass: "border-sky-600 bg-sky-600 text-white",
+            idleClass:
+              "border-slate-200 bg-white text-sky-800 hover:border-sky-300 hover:bg-sky-50/50",
+            icon: MapPin,
+            show: true,
+          },
+          {
+            id: "emprestados" as const,
+            label: "Cessão / Empréstimo",
+            count: `${viewCounts.emprestados} un.`,
+            activeClass: "border-violet-600 bg-violet-600 text-white",
+            idleClass:
+              "border-slate-200 bg-white text-violet-800 hover:border-violet-300 hover:bg-violet-50/50",
+            icon: Handshake,
+            show: !isOperator,
+          },
+          {
+            id: "disponiveis" as const,
+            label: "Disponíveis",
+            count: `${viewCounts.disponiveis} un.`,
+            activeClass: "border-emerald-600 bg-emerald-600 text-white",
+            idleClass:
+              "border-slate-200 bg-white text-emerald-800 hover:border-emerald-300 hover:bg-emerald-50/50",
+            icon: CheckCircle2,
+            show: !isOperator,
+          },
+        ]
+          .filter((tab) => tab.show)
+          .map((tab) => {
+            const Icon = tab.icon;
+            const active = viewFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setViewFilter(tab.id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                  active ? tab.activeClass : tab.idleClass
+                }`}
+              >
+                {Icon && <Icon className="h-3.5 w-3.5" />}
+                <span>{tab.label}</span>
+                {!loading && (
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                      active
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+        {viewFilter !== "all" && (
+          <button
+            type="button"
+            onClick={() => setViewFilter("all")}
+            className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+          >
+            <X className="h-3.5 w-3.5" />
+            Limpar filtro
+          </button>
+        )}
+      </div>
 
       {/* Filters */}
       <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:grid-cols-2 lg:grid-cols-5">
@@ -541,5 +728,19 @@ export default function EquipmentsPage() {
         variant="danger"
       />
     </div>
+  );
+}
+
+export default function EquipmentsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          Carregando inventário...
+        </div>
+      }
+    >
+      <EquipmentsPageContent />
+    </Suspense>
   );
 }

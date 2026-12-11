@@ -178,92 +178,128 @@ export default function DashboardPage() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+        <Link
+          href="/equipamentos?visao=inventario"
+          onMouseEnter={() => prefetchUrl("/api/equipments")}
+          onFocus={() => prefetchUrl("/api/equipments")}
+          className="group block rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-50/25 hover:shadow-sm"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">
+            <span className="text-xs font-medium text-slate-500 group-hover:text-indigo-700">
               Inventário
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 transition group-hover:bg-indigo-100">
               <Boxes className="h-4 w-4" />
             </span>
           </div>
           <p className="mt-2.5 text-2xl font-bold text-slate-900">
             {loading ? "—" : data?.kpis.total_units ?? 0}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            {loading
-              ? "..."
-              : `${data?.kpis.total_equipment_records ?? 0} itens`}
+          <p className="mt-0.5 flex items-center justify-between text-[11px] text-slate-500">
+            <span>
+              {loading
+                ? "..."
+                : `${data?.kpis.total_equipment_records ?? 0} itens`}
+            </span>
+            <ArrowRight className="h-3 w-3 text-indigo-500 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
           </p>
-        </div>
+        </Link>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+        <Link
+          href="/equipamentos?visao=reservados"
+          onMouseEnter={() => prefetchUrl("/api/equipments")}
+          onFocus={() => prefetchUrl("/api/equipments")}
+          className="group block rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-amber-300 hover:bg-amber-50/30 hover:shadow-sm"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">
+            <span className="text-xs font-medium text-slate-500 group-hover:text-amber-700">
               Reservados
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600 transition group-hover:bg-amber-100">
               <BookmarkCheck className="h-4 w-4" />
             </span>
           </div>
           <p className="mt-2.5 text-2xl font-bold text-amber-700">
             {loading ? "—" : data?.kpis.reserved_units ?? 0}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            Aguardando saída
+          <p className="mt-0.5 flex items-center justify-between text-[11px] text-slate-500">
+            <span>Aguardando saída</span>
+            <ArrowRight className="h-3 w-3 text-amber-600 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
           </p>
-        </div>
+        </Link>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+        <Link
+          href="/equipamentos?visao=em_eventos"
+          onMouseEnter={() => prefetchUrl("/api/equipments")}
+          onFocus={() => prefetchUrl("/api/equipments")}
+          className="group block rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-sky-300 hover:bg-sky-50/30 hover:shadow-sm"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">
+            <span className="text-xs font-medium text-slate-500 group-hover:text-sky-700">
               Em Eventos
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600 transition group-hover:bg-sky-100">
               <MapPin className="h-4 w-4" />
             </span>
           </div>
           <p className="mt-2.5 text-2xl font-bold text-slate-900">
             {loading ? "—" : data?.kpis.allocated_units ?? 0}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            {loading
-              ? "..."
-              : `${data?.kpis.active_events ?? 0} evento(s) ativos`}
+          <p className="mt-0.5 flex items-center justify-between text-[11px] text-slate-500">
+            <span>
+              {loading
+                ? "..."
+                : `${data?.kpis.active_events ?? 0} evento(s) ativos`}
+            </span>
+            <ArrowRight className="h-3 w-3 text-sky-600 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
           </p>
-        </div>
+        </Link>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+        <Link
+          href="/equipamentos?visao=emprestados"
+          onMouseEnter={() => prefetchUrl("/api/equipments")}
+          onFocus={() => prefetchUrl("/api/equipments")}
+          className="group block rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-violet-300 hover:bg-violet-50/30 hover:shadow-sm"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">
+            <span className="text-xs font-medium text-slate-500 group-hover:text-violet-700">
               Cessão / Empréstimo
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-50 text-violet-600 transition group-hover:bg-violet-100">
               <Handshake className="h-4 w-4" />
             </span>
           </div>
           <p className="mt-2.5 text-2xl font-bold text-violet-700">
             {loading ? "—" : data?.kpis.loaned_out_units ?? 0}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            Empresas e usuários
+          <p className="mt-0.5 flex items-center justify-between text-[11px] text-slate-500">
+            <span>Empresas e usuários</span>
+            <ArrowRight className="h-3 w-3 text-violet-600 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
           </p>
-        </div>
+        </Link>
 
-        <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs lg:col-span-1">
+        <Link
+          href="/equipamentos?visao=disponiveis"
+          onMouseEnter={() => prefetchUrl("/api/equipments")}
+          onFocus={() => prefetchUrl("/api/equipments")}
+          className="group col-span-2 block rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50/30 hover:shadow-sm lg:col-span-1"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">
+            <span className="text-xs font-medium text-slate-500 group-hover:text-emerald-700">
               Disponíveis
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 transition group-hover:bg-emerald-100">
               <CheckCircle2 className="h-4 w-4" />
             </span>
           </div>
           <p className="mt-2.5 text-2xl font-bold text-emerald-700">
             {loading ? "—" : data?.kpis.available_units ?? 0}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">Livres na base</p>
-        </div>
+          <p className="mt-0.5 flex items-center justify-between text-[11px] text-slate-500">
+            <span>Livres na base</span>
+            <ArrowRight className="h-3 w-3 text-emerald-600 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
+          </p>
+        </Link>
       </div>
 
       {/* Main Grid */}
