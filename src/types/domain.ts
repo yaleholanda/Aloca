@@ -356,3 +356,24 @@ export interface DashboardData {
   active_and_upcoming_events: EventSummary[];
   recent_movements: EnrichedMovementLog[];
 }
+
+export interface PendingLoanItem extends EnrichedEquipmentLoan {
+  is_overdue: boolean;
+}
+
+export interface PendenciesData {
+  summary: {
+    total_items: number;
+    total_units: number;
+    event_items: number;
+    event_units: number;
+    user_loan_items: number;
+    user_loan_units: number;
+    company_loan_items: number;
+    company_loan_units: number;
+    overdue_items: number;
+  };
+  event_returns: EnrichedAllocation[];
+  user_loans: PendingLoanItem[];
+  company_loans: PendingLoanItem[];
+}

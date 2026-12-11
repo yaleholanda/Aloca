@@ -689,4 +689,91 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     });
     expect(cancelledEv.status).toBe("cancelled");
   });
+
+  it("reúne pendências de devolução (eventos concluídos, empréstimos a usuários e cessões) respeitando RBAC", async () => {
+    const { repo, compB, adminA, supervisorA, operatorA } =
+      await setupMultiCompanyFixture();
+
+    const now = Date.now();
+    const hour = 3600_000;
+
+    const eq = await adminA.createEquipment({
+      code: "MIC-PEND-01",
+      name: "Microfone Sem Fio",
+      category: "Áudio",
+      tracking_type: "bulk",
+      total_quantity: 10,
+      status: "available",
+    });
+
+    // 1. Evento concluído com 2 unidades alocadas aguardando recolha
+    const ev = await supervisorA.createEvent({
+      name: "Workshop Encerrado",
+      venue_name: "Sala 1",
+      start_date: new Date(now - 2 * hour).toISOString(),
+      end_date: new Date(now + 2 * hour).toISOString(),
+      status: "active",
+    });
+
+    const alloc = await supervisorA.allocateEquipment({
+      equipment_id: eq.id,
+      event_id: ev.id,
+      location_id: ev.locations[0].id,
+      quantity: 2,
+      mode: "allocate",
+    });
+
+    // Encerra a janela do evento no repositório
+    await repo.updateEvent(ev.id, {
+      start_date: new Date(now - 8 * hour).toISOString(),
+      end_date: new Date(now - 1 * hour).toISOString(),
+    });
+
+    // 2. Empréstimo a usuário vencido (em atraso)
+    const userLoan = await supervisorA.createLoan({
+      equipment_id: eq.id,
+      borrower_type: "user",
+      borrower_user_name: "Ana Técnica",
+      quantity: 1,
+      expected_return_date: new Date(now - 24 * hour).toISOString(),
+    });
+
+    // 3. Cessão para outra empresa ainda dentro do prazo
+    const companyLoan = await supervisorA.createLoan({
+      equipment_id: eq.id,
+      borrower_type: "company",
+      borrower_company_id: compB.id,
+      quantity: 3,
+      expected_return_date: new Date(now + 48 * hour).toISOString(),
+    });
+
+    // Supervisor/Admin vê todas as 3 categorias
+    const supPend = await supervisorA.getPendencies();
+    expect(supPend.summary.event_items).toBe(1);
+    expect(supPend.summary.event_units).toBe(2);
+    expect(supPend.summary.user_loan_items).toBe(1);
+    expect(supPend.summary.user_loan_units).toBe(1);
+    expect(supPend.summary.company_loan_items).toBe(1);
+    expect(supPend.summary.company_loan_units).toBe(3);
+    expect(supPend.summary.total_items).toBe(3);
+    expect(supPend.summary.total_units).toBe(6);
+    expect(supPend.summary.overdue_items).toBe(2); // 1 evento encerrado + 1 empréstimo vencido
+    expect(supPend.user_loans[0].is_overdue).toBe(true);
+    expect(supPend.company_loans[0].is_overdue).toBe(false);
+
+    // Operador vê apenas recolha de eventos concluídos
+    const opPend = await operatorA.getPendencies();
+    expect(opPend.summary.event_items).toBe(1);
+    expect(opPend.user_loans).toHaveLength(0);
+    expect(opPend.company_loans).toHaveLength(0);
+
+    // Após recolha e devoluções, pendências zeram completamente
+    await operatorA.returnAllocation(alloc.id, { return_condition: "ok" });
+    await supervisorA.returnLoan(userLoan.id, {});
+    await supervisorA.returnLoan(companyLoan.id, {});
+
+    const cleared = await supervisorA.getPendencies();
+    expect(cleared.summary.total_items).toBe(0);
+    expect(cleared.summary.total_units).toBe(0);
+  });
 });

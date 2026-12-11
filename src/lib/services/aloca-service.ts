@@ -25,6 +25,8 @@ import type {
   EventStatus,
   EventSummary,
   MemberStatus,
+  PendenciesData,
+  PendingLoanItem,
   ReturnCondition,
   ScheduledMove,
   StockLocation,
@@ -593,6 +595,136 @@ export class AlocaService {
         locationMap,
         companyMap
       ),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pendencies (Central de Pendências de Devolução)
+  // ---------------------------------------------------------------------------
+  async getPendencies(): Promise<PendenciesData> {
+    const canSeeLoans = this.perms.canLoanBetweenCompanies;
+    const [equipments, rawEvents, locations, activeAllocs, activeLoans, companies] =
+      await Promise.all([
+        this.repo.listEquipments(this.actor.companyId),
+        this.repo.listEvents(this.actor.companyId),
+        this.repo.listLocations(this.actor.companyId),
+        this.repo.listAllocations({
+          companyId: this.actor.companyId,
+          statuses: ["reserved", "allocated"],
+        }),
+        canSeeLoans
+          ? this.repo.listLoans({
+              companyId: this.actor.companyId,
+              status: "active",
+            })
+          : Promise.resolve([]),
+        this.repo.listCompanies(),
+      ]);
+
+    const events = await this.syncEventStatuses(rawEvents);
+    const nowMs = Date.now();
+
+    const equipmentMap = new Map(equipments.map((e) => [e.id, e]));
+    const eventMap = new Map(events.map((e) => [e.id, e]));
+    const locationMap = new Map(locations.map((l) => [l.id, l]));
+    const companyMap = new Map(companies.map((c) => [c.id, c]));
+
+    // 1. Eventos concluídos com equipamentos ainda alocados ou reservados (aguardando recolha)
+    const eventReturns: EnrichedAllocation[] = activeAllocs
+      .map((alloc) => {
+        const event = eventMap.get(alloc.event_id);
+        const equipment = equipmentMap.get(alloc.equipment_id);
+        const location = locationMap.get(alloc.current_location_id);
+        if (!event || !equipment || !location) return null;
+        if (event.status !== "completed") return null;
+        return { ...alloc, equipment, event, location };
+      })
+      .filter((item): item is EnrichedAllocation => item !== null)
+      .sort(
+        (a, b) =>
+          new Date(a.event.end_date).getTime() -
+          new Date(b.event.end_date).getTime()
+      );
+
+    // 2. Empréstimos a usuários e Cessões entre empresas pendentes de devolução
+    const enrichedActiveLoans: PendingLoanItem[] = activeLoans.map((loan) => {
+      const eq = equipmentMap.get(loan.equipment_id);
+      const ownerName =
+        companyMap.get(loan.owner_company_id)?.name ?? "Empresa";
+      const borrowerCompanyName = loan.borrower_company_id
+        ? companyMap.get(loan.borrower_company_id)?.name ?? "Empresa"
+        : null;
+      const borrowerDisplayName =
+        loan.borrower_type === "user"
+          ? loan.borrower_user_name || "Usuário"
+          : borrowerCompanyName ?? "Empresa";
+      const isOverdue = Boolean(
+        loan.expected_return_date &&
+          new Date(loan.expected_return_date).getTime() < nowMs
+      );
+
+      return {
+        ...loan,
+        equipment_code: eq?.code ?? "—",
+        equipment_name: eq?.name ?? "Equipamento",
+        equipment_tracking_type: eq?.tracking_type ?? "unique",
+        owner_company_name: ownerName,
+        borrower_company_name: borrowerCompanyName,
+        borrower_display_name: borrowerDisplayName,
+        direction:
+          loan.owner_company_id === this.actor.companyId
+            ? "outgoing"
+            : "incoming",
+        is_overdue: isOverdue,
+      };
+    });
+
+    const sortLoans = (a: PendingLoanItem, b: PendingLoanItem) => {
+      if (a.is_overdue !== b.is_overdue) return a.is_overdue ? -1 : 1;
+      const aDate = a.expected_return_date
+        ? new Date(a.expected_return_date).getTime()
+        : Number.MAX_SAFE_INTEGER;
+      const bDate = b.expected_return_date
+        ? new Date(b.expected_return_date).getTime()
+        : Number.MAX_SAFE_INTEGER;
+      if (aDate !== bDate) return aDate - bDate;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    };
+
+    const userLoans = enrichedActiveLoans
+      .filter((l) => l.borrower_type === "user")
+      .sort(sortLoans);
+    const companyLoans = enrichedActiveLoans
+      .filter((l) => l.borrower_type === "company")
+      .sort(sortLoans);
+
+    const eventUnits = eventReturns.reduce((s, a) => s + a.quantity, 0);
+    const userLoanUnits = userLoans.reduce((s, l) => s + l.quantity, 0);
+    const companyLoanUnits = companyLoans.reduce((s, l) => s + l.quantity, 0);
+
+    // Eventos concluídos já passaram do término (são pendências imediatas de recolha)
+    // + empréstimos/cessões cujo prazo previsto já venceu
+    const overdueItems =
+      eventReturns.length +
+      userLoans.filter((l) => l.is_overdue).length +
+      companyLoans.filter((l) => l.is_overdue).length;
+
+    return {
+      summary: {
+        total_items:
+          eventReturns.length + userLoans.length + companyLoans.length,
+        total_units: eventUnits + userLoanUnits + companyLoanUnits,
+        event_items: eventReturns.length,
+        event_units: eventUnits,
+        user_loan_items: userLoans.length,
+        user_loan_units: userLoanUnits,
+        company_loan_items: companyLoans.length,
+        company_loan_units: companyLoanUnits,
+        overdue_items: overdueItems,
+      },
+      event_returns: eventReturns,
+      user_loans: userLoans,
+      company_loans: companyLoans,
     };
   }
 
