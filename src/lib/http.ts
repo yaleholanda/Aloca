@@ -12,9 +12,13 @@ export async function apiFetch<T>(
     },
   });
 
-  const data = await res.json().catch(() => ({}));
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
-    throw new Error(data.error || `Erro na requisição (${res.status})`);
+    const errorMsg =
+      typeof data.error === "string" && data.error
+        ? data.error
+        : `Erro na requisição (${res.status})`;
+    throw new Error(errorMsg);
   }
 
   const method = (options?.method ?? "GET").toUpperCase();

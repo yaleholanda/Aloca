@@ -3,6 +3,9 @@ import { LocalFileRepository } from "@/lib/repositories/local-repository";
 import { AlocaService, DomainError } from "@/lib/services/aloca-service";
 import type { ActorContext, UserRole } from "@/types/domain";
 
+const hoursFromNow = (hours: number) =>
+  new Date(Date.now() + hours * 3600_000).toISOString();
+
 async function setupMultiCompanyFixture() {
   const repo = new LocalFileRepository({ filePath: null, seed: false });
 
@@ -58,8 +61,8 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     await adminA.createEvent({
       name: "Festival Alpha",
       venue_name: "Arena Sul",
-      start_date: "2026-12-10T08:00:00Z",
-      end_date: "2026-12-12T22:00:00Z",
+      start_date: hoursFromNow(-2),
+      end_date: hoursFromNow(48),
       status: "active",
     });
 
@@ -103,8 +106,8 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     const ev = await supervisorA.createEvent({
       name: "Congresso 2026",
       venue_name: "Centro Expo",
-      start_date: "2026-12-10T08:00:00Z",
-      end_date: "2026-12-11T22:00:00Z",
+      start_date: hoursFromNow(-2),
+      end_date: hoursFromNow(24),
       status: "active",
       initial_locations: [{ name: "Check-in" }, { name: "Palco Principal" }],
     });
@@ -244,8 +247,8 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     const evBeta = await supervisorB.createEvent({
       name: "Show Beta",
       venue_name: "Teatro Beta",
-      start_date: "2026-12-10T08:00:00Z",
-      end_date: "2026-12-11T22:00:00Z",
+      start_date: hoursFromNow(-2),
+      end_date: hoursFromNow(24),
       status: "active",
     });
     const allocBeta = await supervisorB.allocateEquipment({
@@ -372,8 +375,8 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     const ev = await supervisorA.createEvent({
       name: "Feira Tech",
       venue_name: "Pavilhão",
-      start_date: "2026-12-10T08:00:00Z",
-      end_date: "2026-12-11T20:00:00Z",
+      start_date: hoursFromNow(-2),
+      end_date: hoursFromNow(24),
       status: "active",
     });
 
@@ -460,8 +463,8 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     const ev = await supervisorA.createEvent({
       name: "Festival Noturno",
       venue_name: "Parque de Exposições",
-      start_date: "2026-12-10T14:00:00Z",
-      end_date: "2026-12-12T06:00:00Z",
+      start_date: hoursFromNow(24),
+      end_date: hoursFromNow(72),
       status: "planned",
       initial_locations: [
         {
@@ -508,8 +511,8 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     const ev = await supervisorA.createEvent({
       name: "Congresso Multi-Salas",
       venue_name: "Centro Expo",
-      start_date: "2026-12-10T08:00:00Z",
-      end_date: "2026-12-11T22:00:00Z",
+      start_date: hoursFromNow(-2),
+      end_date: hoursFromNow(24),
       status: "active",
       initial_locations: [
         { name: "Auditório A" },
@@ -534,7 +537,7 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     await expect(
       operatorA.createScheduledMove(alloc.id, {
         to_location_id: palco.id,
-        scheduled_for: "2026-12-10T14:00:00Z",
+        scheduled_for: hoursFromNow(2),
         quantity: 4,
       })
     ).rejects.toThrow(DomainError);
@@ -542,14 +545,14 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     // Supervisor agenda 4 cabos para Palco e 6 para Sala VIP
     const sm1 = await supervisorA.createScheduledMove(alloc.id, {
       to_location_id: palco.id,
-      scheduled_for: "2026-12-10T14:00:00Z",
+      scheduled_for: hoursFromNow(2),
       quantity: 4,
       notes: "Após palestra da manhã",
     });
 
     const sm2 = await supervisorA.createScheduledMove(alloc.id, {
       to_location_id: vip.id,
-      scheduled_for: "2026-12-10T16:00:00Z",
+      scheduled_for: hoursFromNow(4),
       quantity: 6,
     });
 
@@ -557,7 +560,7 @@ describe("Aloca v0.2.0 - Multi-Empresa, RBAC, Reservas, Empréstimos e Conferên
     await expect(
       supervisorA.createScheduledMove(alloc.id, {
         to_location_id: palco.id,
-        scheduled_for: "2026-12-10T18:00:00Z",
+        scheduled_for: hoursFromNow(6),
         quantity: 1,
       })
     ).rejects.toThrow(DomainError);
