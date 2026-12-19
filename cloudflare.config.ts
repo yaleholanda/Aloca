@@ -6,6 +6,7 @@ export default defineConfig({
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-12-19",
     compatibilityFlags: ["nodejs_compat"],
+    domains: ["aloca.home473.com.br"],
     placement: { mode: "smart" },
     observability: {
       enabled: true,
